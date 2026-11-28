@@ -245,6 +245,25 @@ io.on('connection', (socket) => {
     broadcastState(code);
   });
 
+  socket.on('dismissSummary', () => {
+    const code = socket.roomCode;
+    const room = rooms[code];
+    if (!room || !room.game || !room.game.waitingForDismiss) return;
+    const player = room.players.find(p => p.id === socket.id);
+    if (!player) return;
+    if (!room.game.dismissed) room.game.dismissed = new Set();
+    room.game.dismissed.add(player.seat);
+    const humanPlayers = room.players.filter(p => !p.isAI);
+    const allDismissed = humanPlayers.every(p => room.game.dismissed.has(p.seat));
+    if (allDismissed) {
+      room.game.waitingForDismiss = false;
+      room.game.showSummary = false;
+      setTimeout(() => startHand(room, code), 500);
+    } else {
+      broadcastState(code);
+    }
+  });
+
   socket.on('bid', ({ action, suit }) => {
     const code = socket.roomCode;
     const room = rooms[code];
@@ -380,7 +399,9 @@ function playCardForSeat(room, seat, card, code) {
           broadcastState(code);
           return;
         }
-        setTimeout(() => startHand(room, code), 2500);
+        room.game.dismissed = new Set();
+        room.game.waitingForDismiss = true;
+        broadcastState(code);
         return;
       }
       broadcastState(code);
@@ -511,7 +532,9 @@ function startHand(room, code) {
     winningMeldTeam: null,
     showSummary: false,
     roundSummary: null,
-    processing: false
+    processing: false,
+    waitingForDismiss: false,
+    dismissed: new Set()
   };
   broadcastState(code);
   setTimeout(() => maybeAITurn(code), 1500);
@@ -606,7 +629,9 @@ function broadcastState(code) {
       meldPoints: room.game?.meldPoints || [0, 0],
       winningMeldTeam: room.game?.winningMeldTeam,
       roundSummary: room.game?.roundSummary || null,
-      showSummary: !!room.game?.showSummary
+      showSummary: !!room.game?.showSummary,
+      waitingForDismiss: !!room.game?.waitingForDismiss,
+      dismissedSeats: room.game?.dismissed ? Array.from(room.game.dismissed) : []
     };
     io.to(p.id).emit('gameState', state);
   });
