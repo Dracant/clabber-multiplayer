@@ -264,6 +264,39 @@ io.on('connection', (socket) => {
     }
   });
 
+  socket.on('leaveGame', () => {
+    const code = socket.roomCode;
+    if (!code || !rooms[code]) return;
+    const room = rooms[code];
+    room.players = room.players.filter(p => p.id !== socket.id);
+    socket.leave(code);
+    socket.roomCode = null;
+    if (room.players.length === 0) {
+      delete rooms[code];
+    } else {
+      io.to(code).emit('playerLeft', { players: room.players });
+      if (room.game) broadcastState(code);
+    }
+  });
+
+  socket.on('changeSeat', ({ seat }) => {
+    const code = socket.roomCode;
+    const room = rooms[code];
+    if (!room || typeof seat !== 'number' || seat < 0 || seat > 3) return;
+    if (room.game && room.game.phase && room.game.phase !== 'bid' && room.game.phase !== 'bid2') {
+      return socket.emit('error', 'Can only change seats before the hand starts or during bidding.');
+    }
+    if (room.players.some(p => p.seat === seat && p.id !== socket.id)) {
+      return socket.emit('error', 'That seat is taken.');
+    }
+    const player = room.players.find(p => p.id === socket.id);
+    if (!player) return;
+    player.seat = seat;
+    player.team = seat % 2;
+    io.to(code).emit('playerJoined', { players: room.players, roomCode: code });
+    if (room.game) broadcastState(code);
+  });
+
   socket.on('bid', ({ action, suit }) => {
     const code = socket.roomCode;
     const room = rooms[code];
