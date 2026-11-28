@@ -107,7 +107,7 @@ io.on('connection', (socket) => {
       room.game.trump = room.game.upcard.suit;
       room.game.phase = 'play';
       room.game.current = (room.game.dealer + 1) % 4;
-      room.game.upcardVisible = false; // hide upcard after bid
+      room.game.upcardVisible = false;
       broadcastState(code);
       setTimeout(() => maybeAITurn(code), 1200);
     }
@@ -142,6 +142,7 @@ function playCardForSeat(room, seat, card, code) {
 
   if (room.game.trick.length === 4) {
     const winner = resolveTrick(room.game);
+    room.game.lastTrickWinner = winner;
     room.game.current = winner;
     room.game.trick = [];
     if (room.game.hands[0].length === 0) {
@@ -211,6 +212,7 @@ function startHand(room, code) {
     current: 1,
     dealer: 0,
     trick: [],
+    lastTrickWinner: null,
     bidMaker: null
   };
   broadcastState(code);
@@ -252,7 +254,9 @@ function broadcastState(code) {
       trump: room.game?.trump,
       upcard: (room.game?.upcardVisible && room.game?.upcard) || null,
       trick: room.game?.trick || [],
+      lastTrickWinner: room.game?.lastTrickWinner ?? null,
       hand: room.game?.hands[p.seat] || [],
+      handCounts: room.game?.hands.map(h => h.length) || [0,0,0,0],
       mySeat: p.seat,
       gameStarted: !!room.game
     };
