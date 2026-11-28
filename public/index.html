@@ -1,1 +1,129 @@
-PLACEHOLDER_HTML
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Clabber Multiplayer</title>
+<style>
+body { font-family: Arial, sans-serif; background: #0a5c0a; color: white; margin: 0; padding: 10px; text-align: center; }
+h1 { margin: 5px 0; }
+.lobby { background: rgba(0,0,0,0.5); padding: 20px; border-radius: 10px; max-width: 400px; margin: 40px auto; }
+input, button { padding: 10px; margin: 5px; font-size: 16px; }
+button { background: #28a; color: white; border: none; border-radius: 5px; cursor: pointer; }
+#board { display: grid; grid-template-areas: "north north north" "west center east" "south south south"; grid-template-columns: 1fr 2fr 1fr; gap: 10px; max-width: 900px; margin: 20px auto; }
+.player { background: rgba(0,0,0,0.4); padding: 10px; border-radius: 8px; min-height: 100px; }
+#north { grid-area: north; } #west { grid-area: west; } #east { grid-area: east; } #south { grid-area: south; background: rgba(0,50,0,0.6); }
+#center { grid-area: center; background: rgba(0,0,0,0.3); border-radius: 8px; min-height: 140px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.hand { display: flex; justify-content: center; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+.card { width: 50px; height: 70px; background: white; color: black; border: 2px solid #333; border-radius: 6px; display: flex; flex-direction: column; justify-content: space-between; padding: 4px; font-weight: bold; font-size: 13px; cursor: pointer; }
+.card.red { color: #c00; }
+.card.back { background: linear-gradient(45deg, #1a4, #28a); color: white; justify-content: center; }
+#message { margin: 10px; padding: 10px; background: rgba(0,0,0,0.6); border-radius: 5px; min-height: 40px; }
+#scores { font-size: 1.1em; margin: 10px; }
+</style>
+</head>
+<body>
+<h1>Clabber Multiplayer</h1>
+<div id="lobby" class="lobby">
+  <h2>Join or Create</h2>
+  <input id="name" placeholder="Your name" maxlength="20"><br>
+  <button onclick="createRoom()">Create Room</button><br>
+  <input id="code" placeholder="Room code" maxlength="6" style="text-transform:uppercase;"><br>
+  <button onclick="joinRoom()">Join Room</button>
+  <div id="status" style="margin-top:15px;"></div>
+</div>
+
+<div id="game" style="display:none;">
+  <div id="scores">Us: 0 | Them: 0</div>
+  <div id="board">
+    <div id="north" class="player"><strong>Partner</strong><div class="hand" id="north-hand"></div></div>
+    <div id="west" class="player"><strong>West</strong><div class="hand" id="west-hand"></div></div>
+    <div id="center">
+      <div id="upcard"></div>
+      <div id="trick" style="display:flex; flex-wrap:wrap; justify-content:center; min-height:80px;"></div>
+      <div id="trump"></div>
+    </div>
+    <div id="east" class="player"><strong>East</strong><div class="hand" id="east-hand"></div></div>
+    <div id="south" class="player"><strong>You</strong><div class="hand" id="south-hand"></div></div>
+  </div>
+  <div id="message">Waiting for game...</div>
+  <div id="controls">
+    <button id="startBtn" onclick="startGame()" style="display:none;">Start Game</button>
+    <button onclick="acceptBid()">Accept Trump</button>
+    <button onclick="passBid()">Pass</button>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const socket = io();
+let mySeat = -1;
+let roomCode = '';
+
+function createRoom() {
+  const name = document.getElementById('name').value || 'Player';
+  socket.emit('createRoom', { name });
+}
+function joinRoom() {
+  const name = document.getElementById('name').value || 'Player';
+  const code = document.getElementById('code').value.toUpperCase().trim();
+  socket.emit('joinRoom', { roomCode: code, name });
+}
+function startGame() { socket.emit('startGame'); }
+function acceptBid() { socket.emit('bid', { action: 'accept' }); }
+function passBid() { socket.emit('bid', { action: 'pass' }); }
+
+function playCard(card) {
+  socket.emit('playCard', { card });
+}
+
+function cardHTML(card, clickable = false, back = false) {
+  if (back || !card) return `<div class="card back">🂠</div>`;
+  const red = (card.suit === '♥' || card.suit === '♦') ? 'red' : '';
+  const onclick = clickable ? `onclick='playCard(${JSON.stringify(card)})'` : '';
+  return `<div class="card ${red}" ${onclick}>${card.rank}<br>${card.suit}</div>`;
+}
+
+function enterGame(code, players) {
+  roomCode = code;
+  document.getElementById('lobby').style.display = 'none';
+  document.getElementById('game').style.display = 'block';
+  document.getElementById('status').innerHTML = `Room: <strong>${code}</strong><br>Players (${players.length}/4): ${players.map(p => p.name).join(', ')}`;
+  if (players.length === 4) {
+    document.getElementById('startBtn').style.display = 'inline-block';
+    document.getElementById('message').innerHTML = 'All players joined! Anyone can click Start Game.';
+  } else {
+    document.getElementById('message').innerHTML = 'Waiting for more players...';
+  }
+}
+
+socket.on('roomCreated', (data) => {
+  enterGame(data.roomCode, data.players);
+});
+
+socket.on('playerJoined', (data) => {
+  enterGame(data.roomCode || roomCode, data.players);
+});
+
+socket.on('gameState', (state) => {
+  mySeat = state.mySeat;
+  document.getElementById('scores').innerHTML = `Us: ${state.scores[0]} | Them: ${state.scores[1]}`;
+  document.getElementById('trump').innerHTML = state.trump ? `Trump: ${state.trump}` : '';
+  document.getElementById('upcard').innerHTML = state.upcard && state.phase === 'bid' ? `Upcard: ${cardHTML(state.upcard)}` : '';
+
+  document.getElementById('south-hand').innerHTML = (state.hand || []).map(c => cardHTML(c, state.phase === 'play' && state.current === mySeat)).join('');
+  document.getElementById('north-hand').innerHTML = Array(6 - (state.hand?.length || 0)).fill(0).map(() => cardHTML(null, false, true)).join('') || 'Partner';
+  document.getElementById('west-hand').innerHTML = Array(6).fill(0).map(() => cardHTML(null, false, true)).join('');
+  document.getElementById('east-hand').innerHTML = Array(6).fill(0).map(() => cardHTML(null, false, true)).join('');
+
+  document.getElementById('trick').innerHTML = (state.trick || []).map(t => cardHTML(t.card)).join('');
+
+  if (state.phase === 'bid') document.getElementById('message').innerHTML = 'Bidding... Accept the upcard suit as trump or pass.';
+  else if (state.phase === 'play') document.getElementById('message').innerHTML = state.current === mySeat ? 'Your turn to play a card.' : 'Waiting for other player...';
+  else document.getElementById('message').innerHTML = 'Game in progress';
+});
+
+socket.on('error', (msg) => alert(msg));
+</script>
+</body>
+</html>
