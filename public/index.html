@@ -23,6 +23,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 .card.red { color: #c00; }
 .card.back { background: linear-gradient(45deg, #1a4, #28a); color: white; justify-content: center; font-size: 11px; }
 .card.winner { box-shadow: 0 0 0 3px #0f0; transform: scale(1.08); }
+.card.illegal { opacity: 0.45; cursor: default; }
 .overlapped { position: relative; height: 62px; }
 .overlapped .card { position: absolute; }
 #message { margin: 6px; padding: 6px; background: rgba(0,0,0,0.6); border-radius: 5px; min-height: 30px; font-size: 13px; }
@@ -43,7 +44,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 </head>
 <body>
 <h1>Clabber Multiplayer</h1>
-<div class="version">v1.3</div>
+<div class="version">v1.4</div>
 <div id="lobby" class="lobby">
   <h2>Join or Create</h2>
   <input id="name" placeholder="Your name" maxlength="20"><br>
@@ -131,12 +132,13 @@ function playCard(card) {
   socket.emit('playCard', { card });
 }
 
-function cardHTML(card, clickable = false, back = false, isWinner = false) {
+function cardHTML(card, clickable = false, back = false, isWinner = false, isIllegal = false) {
   if (back || !card) return `<div class="card back">🂠</div>`;
   const red = (card.suit === '♥' || card.suit === '♦') ? 'red' : '';
   const winnerClass = isWinner ? ' winner' : '';
-  const onclick = clickable ? `onclick='playCard(${JSON.stringify(card)})'` : '';
-  return `<div class="card ${red}${winnerClass}" ${onclick}><div class="rank">${card.rank}</div><div class="suit">${card.suit}</div></div>`;
+  const illegalClass = isIllegal ? ' illegal' : '';
+  const onclick = (clickable && !isIllegal) ? `onclick='playCard(${JSON.stringify(card)})'` : '';
+  return `<div class="card ${red}${winnerClass}${illegalClass}" ${onclick}><div class="rank">${card.rank}</div><div class="suit">${card.suit}</div></div>`;
 }
 
 function sortHand(hand, trump) {
@@ -234,8 +236,15 @@ socket.on('gameState', (state) => {
   document.getElementById('passBtn').style.display = (isBid && isMyTurn) ? 'inline-block' : 'none';
   document.getElementById('suit-buttons').style.display = (state.phase === 'bid2' && isMyTurn) ? 'block' : 'none';
 
+  const legalSet = new Set(state.legalCards || []);
   const sortedHand = sortHand(state.hand || [], state.trump);
-  document.getElementById('south-hand').innerHTML = sortedHand.map(c => cardHTML(c, state.phase === 'play' && isMyTurn)).join('');
+  document.getElementById('south-hand').innerHTML = sortedHand.map(c => {
+    const key = c.rank + c.suit;
+    const isLegal = legalSet.has(key);
+    const canPlay = state.phase === 'play' && isMyTurn && isLegal;
+    const isIllegal = state.phase === 'play' && isMyTurn && !isLegal;
+    return cardHTML(c, canPlay, false, false, isIllegal);
+  }).join('');
 
   const counts = state.handCounts || [0,0,0,0];
   ['north','west','east'].forEach(pos => {
@@ -270,7 +279,7 @@ socket.on('gameState', (state) => {
     document.getElementById('message').innerHTML = isMyTurn ? 'Second round: Name any trump suit or Pass.' : 'Waiting for second-round bidding...';
   } else if (state.phase === 'play') {
     if (state.showWinning) document.getElementById('message').innerHTML = 'Winning card highlighted.';
-    else document.getElementById('message').innerHTML = isMyTurn ? 'Your turn to play a card.' : 'Waiting for other player...';
+    else document.getElementById('message').innerHTML = isMyTurn ? 'Your turn — play a highlighted card.' : 'Waiting for other player...';
   }
 });
 
