@@ -141,16 +141,28 @@ function playCardForSeat(room, seat, card, code) {
   room.game.trick.push({ seat, card });
 
   if (room.game.trick.length === 4) {
-    const winner = resolveTrick(room.game);
-    room.game.lastTrickWinner = winner;
-    room.game.current = winner;
-    room.game.trick = [];
-    if (room.game.hands[0].length === 0) {
-      scoreHand(room);
+    const winnerSeat = resolveTrick(room.game);
+    const winningCard = room.game.trick.find(t => t.seat === winnerSeat)?.card;
+    room.game.lastTrickWinner = winnerSeat;
+    room.game.winningCard = winningCard;
+    room.game.showWinning = true;
+    broadcastState(code);
+
+    setTimeout(() => {
+      room.game.current = winnerSeat;
+      room.game.trick = [];
+      room.game.showWinning = false;
+      room.game.winningCard = null;
+      if (room.game.hands[0].length === 0) {
+        scoreHand(room);
+        broadcastState(code);
+        setTimeout(() => startHand(room, code), 2000);
+        return;
+      }
       broadcastState(code);
-      setTimeout(() => startHand(room, code), 3000);
-      return;
-    }
+      setTimeout(() => maybeAITurn(code), 800);
+    }, 2000);
+    return;
   } else {
     room.game.current = (room.game.current + 1) % 4;
   }
@@ -213,6 +225,8 @@ function startHand(room, code) {
     dealer: 0,
     trick: [],
     lastTrickWinner: null,
+    showWinning: false,
+    winningCard: null,
     bidMaker: null
   };
   broadcastState(code);
@@ -255,6 +269,8 @@ function broadcastState(code) {
       upcard: (room.game?.upcardVisible && room.game?.upcard) || null,
       trick: room.game?.trick || [],
       lastTrickWinner: room.game?.lastTrickWinner ?? null,
+      showWinning: !!room.game?.showWinning,
+      winningCard: room.game?.winningCard || null,
       hand: room.game?.hands[p.seat] || [],
       handCounts: room.game?.hands.map(h => h.length) || [0,0,0,0],
       mySeat: p.seat,
