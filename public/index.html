@@ -37,11 +37,13 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 .trick-south { bottom: 5px; left: 50%; transform: translateX(-50%); }
 .trick-west { left: 5px; top: 50%; transform: translateY(-50%); }
 .trick-east { right: 5px; top: 50%; transform: translateY(-50%); }
+#suit-buttons { margin: 4px; }
+#suit-buttons button { font-size: 18px; padding: 6px 10px; }
 </style>
 </head>
 <body>
 <h1>Clabber Multiplayer</h1>
-<div class="version">v1.2</div>
+<div class="version">v1.3</div>
 <div id="lobby" class="lobby">
   <h2>Join or Create</h2>
   <input id="name" placeholder="Your name" maxlength="20"><br>
@@ -80,8 +82,15 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
   <div id="controls">
     <button id="addAIBtn" onclick="addAI()" style="display:none;">Add Computer Player</button>
     <button id="startBtn" onclick="startGame()" style="display:none;">Start Game</button>
-    <button onclick="acceptBid()">Accept Trump</button>
-    <button onclick="passBid()">Pass</button>
+    <button id="acceptBtn" onclick="acceptBid()">Accept Trump</button>
+    <button id="passBtn" onclick="passBid()">Pass</button>
+    <div id="suit-buttons" style="display:none;">
+      Name trump: 
+      <button onclick="nameSuit('♠')">♠</button>
+      <button onclick="nameSuit('♥')">♥</button>
+      <button onclick="nameSuit('♦')">♦</button>
+      <button onclick="nameSuit('♣')">♣</button>
+    </div>
   </div>
 </div>
 
@@ -116,6 +125,7 @@ function startGame() { socket.emit('startGame'); }
 function addAI() { socket.emit('addAI'); }
 function acceptBid() { socket.emit('bid', { action: 'accept' }); }
 function passBid() { socket.emit('bid', { action: 'pass' }); }
+function nameSuit(suit) { socket.emit('bid', { action: 'name', suit }); }
 
 function playCard(card) {
   socket.emit('playCard', { card });
@@ -218,8 +228,14 @@ socket.on('gameState', (state) => {
     upcardDiv.innerHTML = '';
   }
 
+  const isMyTurn = state.current === mySeat;
+  const isBid = state.phase === 'bid' || state.phase === 'bid2';
+  document.getElementById('acceptBtn').style.display = (state.phase === 'bid' && isMyTurn) ? 'inline-block' : 'none';
+  document.getElementById('passBtn').style.display = (isBid && isMyTurn) ? 'inline-block' : 'none';
+  document.getElementById('suit-buttons').style.display = (state.phase === 'bid2' && isMyTurn) ? 'block' : 'none';
+
   const sortedHand = sortHand(state.hand || [], state.trump);
-  document.getElementById('south-hand').innerHTML = sortedHand.map(c => cardHTML(c, state.phase === 'play' && state.current === mySeat)).join('');
+  document.getElementById('south-hand').innerHTML = sortedHand.map(c => cardHTML(c, state.phase === 'play' && isMyTurn)).join('');
 
   const counts = state.handCounts || [0,0,0,0];
   ['north','west','east'].forEach(pos => {
@@ -249,10 +265,12 @@ socket.on('gameState', (state) => {
     const winner = state.scores[0] >= 500 ? 'Us' : 'Them';
     document.getElementById('message').innerHTML = `<strong>${winner} win the game! (${state.scores[0]} - ${state.scores[1]})</strong>`;
   } else if (state.phase === 'bid') {
-    document.getElementById('message').innerHTML = 'Bidding on the upcard suit. Accept as trump or pass.';
+    document.getElementById('message').innerHTML = isMyTurn ? 'Your turn: Accept the upcard as trump or Pass.' : 'Waiting for bidding...';
+  } else if (state.phase === 'bid2') {
+    document.getElementById('message').innerHTML = isMyTurn ? 'Second round: Name any trump suit or Pass.' : 'Waiting for second-round bidding...';
   } else if (state.phase === 'play') {
     if (state.showWinning) document.getElementById('message').innerHTML = 'Winning card highlighted.';
-    else document.getElementById('message').innerHTML = state.current === mySeat ? 'Your turn to play a card.' : 'Waiting for other player...';
+    else document.getElementById('message').innerHTML = isMyTurn ? 'Your turn to play a card.' : 'Waiting for other player...';
   }
 });
 
