@@ -46,7 +46,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 </head>
 <body>
 <h1>Clabber Multiplayer</h1>
-<div class="version">v1.7</div>
+<div class="version">v1.8</div>
 <div id="lobby" class="lobby">
   <h2>Join or Create</h2>
   <input id="name" placeholder="Your name" maxlength="20"><br>
@@ -70,6 +70,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
   <div id="last-trick"></div>
   <div id="melds"></div>
   <div id="summary"></div>
+  <button id="okSummaryBtn" onclick="dismissSummary()" style="display:none; background:#28a;">OK</button>
   <div id="board">
     <div id="north" class="player"><strong id="north-name">Partner</strong><div class="hand overlapped" id="north-hand"></div></div>
     <div id="west" class="player"><strong id="west-name">West</strong><div class="hand overlapped" id="west-hand"></div></div>
@@ -133,6 +134,7 @@ function acceptBid() { socket.emit('bid', { action: 'accept' }); }
 function passBid() { socket.emit('bid', { action: 'pass' }); }
 function nameSuit(suit) { socket.emit('bid', { action: 'name', suit }); }
 function newGame() { socket.emit('newGame'); }
+function dismissSummary() { socket.emit('dismissSummary'); document.getElementById('okSummaryBtn').style.display = 'none'; }
 
 function playCard(card) {
   socket.emit('playCard', { card });
@@ -325,11 +327,15 @@ socket.on('gameState', (state) => {
   }
 
   const summaryEl = document.getElementById('summary');
+  const okBtn = document.getElementById('okSummaryBtn');
   if (state.showSummary && state.roundSummary) {
     summaryEl.innerHTML = formatSummary(state.roundSummary);
     summaryEl.style.display = 'block';
+    const alreadyDismissed = (state.dismissedSeats || []).includes(mySeat);
+    okBtn.style.display = (state.waitingForDismiss && !alreadyDismissed) ? 'inline-block' : 'none';
   } else {
     summaryEl.style.display = 'none';
+    okBtn.style.display = 'none';
   }
 
   if (state.gameOver) {
