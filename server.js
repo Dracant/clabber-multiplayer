@@ -410,7 +410,10 @@ io.on('connection', (socket) => {
     const player = room.players.find(p => p.id === socket.id);
     if (!player || player.seat !== room.game.current) return;
 
-    const legal = getLegalCards(room.game.hands[player.seat], room.game.trick, room.game.trump);
+    room.game.processing = false;
+
+    const isLead = !room.game.trick || room.game.trick.length === 0;
+    const legal = isLead ? room.game.hands[player.seat] : getLegalCards(room.game.hands[player.seat], room.game.trick, room.game.trump);
     if (!legal.some(c => cardKey(c) === cardKey(card))) {
       return socket.emit('error', 'That card is not a legal play.');
     }
@@ -429,7 +432,6 @@ io.on('connection', (socket) => {
 });
 
 function playCardForSeat(room, seat, card, code) {
-  if (room.game.processing) return;
   room.game.processing = true;
   const hand = room.game.hands[seat];
   const idx = hand.findIndex(c => cardKey(c) === cardKey(card));
