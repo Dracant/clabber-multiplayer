@@ -335,9 +335,14 @@ io.on('connection', (socket) => {
 });
 
 function playCardForSeat(room, seat, card, code) {
+  if (room.game.processing) return;
+  room.game.processing = true;
   const hand = room.game.hands[seat];
   const idx = hand.findIndex(c => cardKey(c) === cardKey(card));
-  if (idx === -1) return;
+  if (idx === -1) {
+    room.game.processing = false;
+    return;
+  }
   hand.splice(idx, 1);
   room.game.trick.push({ seat, card });
 
@@ -379,6 +384,7 @@ function playCardForSeat(room, seat, card, code) {
         return;
       }
       broadcastState(code);
+      room.game.processing = false;
       setTimeout(() => maybeAITurn(code), 800);
     }, 2000);
     return;
@@ -386,12 +392,13 @@ function playCardForSeat(room, seat, card, code) {
     room.game.current = (room.game.current + 1) % 4;
   }
   broadcastState(code);
+  room.game.processing = false;
   setTimeout(() => maybeAITurn(code), 1200);
 }
 
 function maybeAITurn(code) {
   const room = rooms[code];
-  if (!room || !room.game) return;
+  if (!room || !room.game || room.game.processing) return;
   const currentPlayer = room.players.find(p => p.seat === room.game.current);
   if (!currentPlayer || !currentPlayer.isAI) return;
 
@@ -503,7 +510,8 @@ function startHand(room, code) {
     showMelds: false,
     winningMeldTeam: null,
     showSummary: false,
-    roundSummary: null
+    roundSummary: null,
+    processing: false
   };
   broadcastState(code);
   setTimeout(() => maybeAITurn(code), 1500);
