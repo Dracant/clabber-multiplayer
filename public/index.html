@@ -46,7 +46,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 </head>
 <body>
 <h1>Clabber Multiplayer</h1>
-<div class="version">v1.9</div>
+<div class="version">v1.10</div>
 <div id="lobby" class="lobby">
   <h2>Join or Create</h2>
   <input id="name" placeholder="Your name" maxlength="20"><br>
@@ -302,11 +302,7 @@ socket.on('gameState', (state) => {
   document.getElementById('trump-display').innerHTML = trumpText;
 
   const upcardDiv = document.getElementById('upcard');
-  if (state.phase === 'bid' && state.upcard) {
-    upcardDiv.innerHTML = '<div style="font-size:0.85em;">Upcard:</div>' + cardHTML(state.upcard);
-  } else {
-    upcardDiv.innerHTML = '';
-  }
+  upcardDiv.innerHTML = '';
 
   const isMyTurn = state.current === mySeat;
   const isBid = state.phase === 'bid' || state.phase === 'bid2';
@@ -332,6 +328,13 @@ socket.on('gameState', (state) => {
   });
 
   ['north','west','east','south'].forEach(p => document.getElementById('trick-' + p).innerHTML = '');
+
+  // Place upcard in dealer's position during bidding
+  if (state.phase === 'bid' && state.upcard && state.dealer !== undefined && state.dealer !== null) {
+    const relative = (state.dealer - mySeat + 4) % 4;
+    const pos = ['south','west','north','east'][relative];
+    document.getElementById('trick-' + pos).innerHTML = cardHTML(state.upcard);
+  }
 
   const winningKey = state.winningCard ? `${state.winningCard.rank}${state.winningCard.suit}` : null;
   (state.trick || []).forEach(t => {
