@@ -108,7 +108,7 @@ io.on('connection', (socket) => {
       room.game.phase = 'play';
       room.game.current = (room.game.dealer + 1) % 4;
       broadcastState(code);
-      setTimeout(() => maybeAITurn(code), 800);
+      setTimeout(() => maybeAITurn(code), 1200);
     }
   });
 
@@ -153,7 +153,7 @@ function playCardForSeat(room, seat, card, code) {
     room.game.current = (room.game.current + 1) % 4;
   }
   broadcastState(code);
-  setTimeout(() => maybeAITurn(code), 800);
+  setTimeout(() => maybeAITurn(code), 1200);
 }
 
 function maybeAITurn(code) {
@@ -163,13 +163,16 @@ function maybeAITurn(code) {
   if (!currentPlayer || !currentPlayer.isAI) return;
 
   if (room.game.phase === 'bid') {
-    if (Math.random() > 0.5) {
-      room.game.trump = room.game.upcard.suit;
-      room.game.phase = 'play';
-      room.game.current = (room.game.dealer + 1) % 4;
-      broadcastState(code);
-      setTimeout(() => maybeAITurn(code), 800);
-    }
+    // Delay AI bidding so humans can see the upcard
+    setTimeout(() => {
+      if (room.game && room.game.phase === 'bid' && Math.random() > 0.4) {
+        room.game.trump = room.game.upcard.suit;
+        room.game.phase = 'play';
+        room.game.current = (room.game.dealer + 1) % 4;
+        broadcastState(code);
+        setTimeout(() => maybeAITurn(code), 1200);
+      }
+    }, 2500);
     return;
   }
 
@@ -199,7 +202,7 @@ function startHand(room, code) {
     bidMaker: null
   };
   broadcastState(code);
-  setTimeout(() => maybeAITurn(code), 1000);
+  setTimeout(() => maybeAITurn(code), 1500);
 }
 
 function resolveTrick(game) {
