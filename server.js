@@ -107,6 +107,7 @@ io.on('connection', (socket) => {
       room.game.trump = room.game.upcard.suit;
       room.game.phase = 'play';
       room.game.current = (room.game.dealer + 1) % 4;
+      room.game.upcardVisible = false; // hide upcard after bid
       broadcastState(code);
       setTimeout(() => maybeAITurn(code), 1200);
     }
@@ -168,6 +169,7 @@ function maybeAITurn(code) {
         room.game.trump = room.game.upcard.suit;
         room.game.phase = 'play';
         room.game.current = (room.game.dealer + 1) % 4;
+        room.game.upcardVisible = false;
         broadcastState(code);
         setTimeout(() => maybeAITurn(code), 1200);
       }
@@ -186,12 +188,10 @@ function maybeAITurn(code) {
 function startHand(room, code) {
   const deck = shuffle(createDeck());
   const hands = [[], [], [], []];
-  // Deal 6 cards to each player. The very last card dealt is the upcard.
   for (let i = 0; i < 6; i++) {
     for (let p = 0; p < 4; p++) {
       const card = deck.pop();
       if (i === 5 && p === 3) {
-        // Last card of the deal is the upcard (dealer's 6th card)
         room._pendingUpcard = card;
       } else {
         hands[p].push(card);
@@ -200,12 +200,12 @@ function startHand(room, code) {
   }
   const upcard = room._pendingUpcard;
   delete room._pendingUpcard;
-  // Give the dealer their 6th card as a copy so they still have 6 cards (upcard is also shown)
   hands[3].push(upcard);
 
   room.game = {
     hands,
     upcard,
+    upcardVisible: true,
     trump: null,
     phase: 'bid',
     current: 1,
@@ -248,11 +248,13 @@ function broadcastState(code) {
       scores: room.scores,
       phase: room.game?.phase || 'lobby',
       current: room.game?.current,
+      dealer: room.game?.dealer ?? 0,
       trump: room.game?.trump,
-      upcard: room.game?.upcard || null,
+      upcard: (room.game?.upcardVisible && room.game?.upcard) || null,
       trick: room.game?.trick || [],
       hand: room.game?.hands[p.seat] || [],
-      mySeat: p.seat
+      mySeat: p.seat,
+      gameStarted: !!room.game
     };
     io.to(p.id).emit('gameState', state);
   });
