@@ -159,6 +159,16 @@ function playCardForSeat(room, seat, card, code) {
     room.game.lastTrickWinner = winnerSeat;
     room.game.winningCard = winningCard;
     room.game.showWinning = true;
+
+    // Track tricks won by team
+    const team = winnerSeat % 2;
+    if (!room.game.tricksWon) room.game.tricksWon = [0, 0];
+    room.game.tricksWon[team]++;
+
+    // Collect cards for scoring
+    if (!room.game.captured) room.game.captured = [[], []];
+    room.game.trick.forEach(t => room.game.captured[team].push(t.card));
+
     broadcastState(code);
 
     setTimeout(() => {
@@ -170,7 +180,12 @@ function playCardForSeat(room, seat, card, code) {
         scoreHand(room);
         room.nextDealer = (room.game.dealer + 1) % 4;
         broadcastState(code);
-        setTimeout(() => startHand(room, code), 2000);
+        if (room.scores[0] >= 500 || room.scores[1] >= 500) {
+          room.game.phase = 'gameover';
+          broadcastState(code);
+          return;
+        }
+        setTimeout(() => startHand(room, code), 2500);
         return;
       }
       broadcastState(code);
@@ -258,6 +273,8 @@ function startHand(room, code) {
     lastTrickWinner: null,
     showWinning: false,
     winningCard: null,
+    tricksWon: [0, 0],
+    captured: [[], []],
     bidMaker: null
   };
   broadcastState(code);
@@ -281,8 +298,20 @@ function resolveTrick(game) {
 }
 
 function scoreHand(room) {
-  room.scores[0] += 20;
-  room.scores[1] += 10;
+  if (!room.game || !room.game.captured) return;
+  const trump = room.game.trump;
+  let pts = [0, 0];
+  for (let team = 0; team < 2; team++) {
+    for (const card of room.game.captured[team]) {
+      pts[team] += getPoints(card, card.suit === trump);
+    }
+  }
+  // Last trick bonus (10 points)
+  const lastWinnerTeam = room.game.lastTrickWinner % 2;
+  pts[lastWinnerTeam] += 10;
+
+  room.scores[0] += pts[0];
+  room.scores[1] += pts[1];
 }
 
 function broadcastState(code) {
@@ -306,7 +335,8 @@ function broadcastState(code) {
       hand: room.game?.hands[p.seat] || [],
       handCounts: room.game?.hands.map(h => h.length) || [0,0,0,0],
       mySeat: p.seat,
-      gameStarted: !!room.game
+      gameStarted: !!room.game,
+      gameOver: room.scores[0] >= 500 || room.scores[1] >= 500
     };
     io.to(p.id).emit('gameState', state);
   });
