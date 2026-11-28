@@ -2,27 +2,37 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Clabber Multiplayer</title>
 <style>
-body { font-family: Arial, sans-serif; background: #0a5c0a; color: white; margin: 0; padding: 10px; text-align: center; }
-h1 { margin: 5px 0; }
-.lobby { background: rgba(0,0,0,0.5); padding: 20px; border-radius: 10px; max-width: 400px; margin: 40px auto; }
-input, button, select { padding: 10px; margin: 5px; font-size: 16px; }
+body { font-family: Arial, sans-serif; background: #0a5c0a; color: white; margin: 0; padding: 5px; text-align: center; font-size: 14px; }
+h1 { margin: 2px 0; font-size: 1.4em; }
+.lobby { background: rgba(0,0,0,0.5); padding: 15px; border-radius: 10px; max-width: 400px; margin: 20px auto; }
+input, button, select { padding: 8px; margin: 4px; font-size: 15px; }
 button { background: #28a; color: white; border: none; border-radius: 5px; cursor: pointer; }
-#board { display: grid; grid-template-areas: "north north north" "west center east" "south south south"; grid-template-columns: 1fr 2fr 1fr; gap: 10px; max-width: 900px; margin: 20px auto; }
-.player { background: rgba(0,0,0,0.4); padding: 10px; border-radius: 8px; min-height: 100px; }
+#board { display: grid; grid-template-areas: "north north north" "west center east" "south south south"; grid-template-columns: 1fr 2.2fr 1fr; gap: 4px; max-width: 100%; margin: 5px auto; }
+.player { background: rgba(0,0,0,0.4); padding: 4px; border-radius: 6px; min-height: 70px; position: relative; }
+.player.current { box-shadow: 0 0 0 3px #ff0; background: rgba(80,80,0,0.5); }
 #north { grid-area: north; } #west { grid-area: west; } #east { grid-area: east; } #south { grid-area: south; background: rgba(0,50,0,0.6); }
-#center { grid-area: center; background: rgba(0,0,0,0.3); border-radius: 8px; min-height: 140px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-.hand { display: flex; justify-content: center; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
-.card { width: 50px; height: 70px; background: white; color: black; border: 2px solid #333; border-radius: 6px; display: flex; flex-direction: column; justify-content: space-between; padding: 4px; font-weight: bold; font-size: 13px; cursor: pointer; }
+#center { grid-area: center; background: rgba(0,0,0,0.3); border-radius: 6px; min-height: 160px; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; }
+.hand { display: flex; justify-content: center; flex-wrap: nowrap; gap: 2px; margin-top: 3px; overflow-x: auto; }
+.card { width: 42px; height: 58px; background: white; color: black; border: 1px solid #333; border-radius: 4px; display: flex; flex-direction: column; justify-content: space-between; padding: 2px; font-weight: bold; font-size: 11px; cursor: pointer; flex-shrink: 0; }
 .card.red { color: #c00; }
-.card.back { background: linear-gradient(45deg, #1a4, #28a); color: white; justify-content: center; }
-#message { margin: 10px; padding: 10px; background: rgba(0,0,0,0.6); border-radius: 5px; min-height: 40px; }
-#scores { font-size: 1.1em; margin: 10px; }
-#room-code { font-size: 1.4em; margin: 10px; background: rgba(0,0,0,0.6); padding: 8px; border-radius: 5px; display: inline-block; }
-#upcard { margin: 8px; min-height: 100px; }
-.dealer-tag { color: #ff0; font-size: 0.85em; }
+.card.back { background: linear-gradient(45deg, #1a4, #28a); color: white; justify-content: center; font-size: 10px; }
+.overlapped { position: relative; height: 58px; }
+.overlapped .card { position: absolute; }
+#message { margin: 6px; padding: 6px; background: rgba(0,0,0,0.6); border-radius: 5px; min-height: 30px; font-size: 13px; }
+#scores { font-size: 1em; margin: 4px; }
+#room-code { font-size: 1.2em; margin: 4px; background: rgba(0,0,0,0.6); padding: 4px 8px; border-radius: 5px; display: inline-block; }
+#upcard { margin: 4px; min-height: 60px; }
+.dealer-tag { color: #ff0; font-size: 0.8em; }
+#trump-display { font-size: 1.1em; font-weight: bold; color: #ff0; margin: 2px; }
+#last-trick { font-size: 0.9em; margin: 2px; color: #ccc; }
+.trick-pos { position: absolute; }
+.trick-north { top: 5px; left: 50%; transform: translateX(-50%); }
+.trick-south { bottom: 5px; left: 50%; transform: translateX(-50%); }
+.trick-west { left: 5px; top: 50%; transform: translateY(-50%); }
+.trick-east { right: 5px; top: 50%; transform: translateY(-50%); }
 </style>
 </head>
 <body>
@@ -40,21 +50,25 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
     <option value="3">East</option>
   </select><br>
   <button onclick="joinRoom()">Join Room</button>
-  <div id="status" style="margin-top:15px;"></div>
+  <div id="status" style="margin-top:10px;"></div>
 </div>
 
 <div id="game" style="display:none;">
   <div id="room-code">Room Code: ----</div>
+  <div id="trump-display">Trump: --</div>
   <div id="scores">Us: 0 | Them: 0</div>
+  <div id="last-trick"></div>
   <div id="board">
-    <div id="north" class="player"><strong id="north-name">Partner</strong><div class="hand" id="north-hand"></div></div>
-    <div id="west" class="player"><strong id="west-name">West</strong><div class="hand" id="west-hand"></div></div>
+    <div id="north" class="player"><strong id="north-name">Partner</strong><div class="hand overlapped" id="north-hand"></div></div>
+    <div id="west" class="player"><strong id="west-name">West</strong><div class="hand overlapped" id="west-hand"></div></div>
     <div id="center">
       <div id="upcard"></div>
-      <div id="trick" style="display:flex; flex-wrap:wrap; justify-content:center; min-height:80px;"></div>
-      <div id="trump"></div>
+      <div id="trick-north" class="trick-pos trick-north"></div>
+      <div id="trick-west" class="trick-pos trick-west"></div>
+      <div id="trick-east" class="trick-pos trick-east"></div>
+      <div id="trick-south" class="trick-pos trick-south"></div>
     </div>
-    <div id="east" class="player"><strong id="east-name">East</strong><div class="hand" id="east-hand"></div></div>
+    <div id="east" class="player"><strong id="east-name">East</strong><div class="hand overlapped" id="east-hand"></div></div>
     <div id="south" class="player"><strong id="south-name">You</strong><div class="hand" id="south-hand"></div></div>
   </div>
   <div id="message">Waiting for game...</div>
@@ -100,16 +114,30 @@ function cardHTML(card, clickable = false, back = false) {
   return `<div class="card ${red}" ${onclick}>${card.rank}<br>${card.suit}</div>`;
 }
 
-function updatePlayerNames(playersList, mySeat, dealer) {
+function overlappedCards(count) {
+  if (count <= 0) return '';
+  let html = '';
+  for (let i = 0; i < Math.min(count, 6); i++) {
+    const left = i * 8;
+    html += `<div class="card back" style="left:${left}px; z-index:${i};">🂠</div>`;
+  }
+  return html;
+}
+
+function updatePlayerNames(playersList, mySeat, dealer, current) {
   const positions = ['south', 'west', 'north', 'east'];
   positions.forEach((pos, offset) => {
     const seat = (mySeat + offset) % 4;
     const player = playersList.find(p => p.seat === seat);
     const nameEl = document.getElementById(pos + '-name');
+    const playerDiv = document.getElementById(pos);
     if (nameEl) {
       let label = player ? player.name : (pos === 'south' ? 'You' : pos.charAt(0).toUpperCase() + pos.slice(1));
       if (dealer === seat) label += ' <span class="dealer-tag">(Dealer)</span>';
       nameEl.innerHTML = label;
+    }
+    if (playerDiv) {
+      playerDiv.classList.toggle('current', current === seat);
     }
   });
 }
@@ -128,7 +156,7 @@ function enterGame(code, playersList) {
   } else {
     document.getElementById('message').innerHTML = 'Waiting for more players... Share the room code or add computer players.';
   }
-  updatePlayerNames(playersList, 0, -1);
+  updatePlayerNames(playersList, 0, -1, -1);
 }
 
 socket.on('roomCreated', (data) => {
@@ -142,30 +170,52 @@ socket.on('playerJoined', (data) => {
 socket.on('gameState', (state) => {
   mySeat = state.mySeat;
   players = state.players || players;
-  updatePlayerNames(players, mySeat, state.dealer);
+  updatePlayerNames(players, mySeat, state.dealer, state.current);
 
-  // Hide Start button once game has started
   if (state.gameStarted || state.phase) {
     document.getElementById('startBtn').style.display = 'none';
     document.getElementById('addAIBtn').style.display = 'none';
   }
 
   document.getElementById('scores').innerHTML = `Us: ${state.scores[0]} | Them: ${state.scores[1]}`;
-  document.getElementById('trump').innerHTML = state.trump ? `Trump: ${state.trump}` : '';
+  document.getElementById('trump-display').innerHTML = state.trump ? `Trump: ${state.trump}` : 'Trump: --';
 
   const upcardDiv = document.getElementById('upcard');
   if (state.phase === 'bid' && state.upcard) {
-    upcardDiv.innerHTML = '<div style="margin-bottom:4px; font-weight:bold;">Upcard (for bidding):</div>' + cardHTML(state.upcard);
+    upcardDiv.innerHTML = '<div style="font-size:0.85em;">Upcard:</div>' + cardHTML(state.upcard);
   } else {
     upcardDiv.innerHTML = '';
   }
 
+  // Your hand - full size, in a row
   document.getElementById('south-hand').innerHTML = (state.hand || []).map(c => cardHTML(c, state.phase === 'play' && state.current === mySeat)).join('');
-  document.getElementById('north-hand').innerHTML = Array(6).fill(0).map(() => cardHTML(null, false, true)).join('');
-  document.getElementById('west-hand').innerHTML = Array(6).fill(0).map(() => cardHTML(null, false, true)).join('');
-  document.getElementById('east-hand').innerHTML = Array(6).fill(0).map(() => cardHTML(null, false, true)).join('');
 
-  document.getElementById('trick').innerHTML = (state.trick || []).map(t => cardHTML(t.card)).join('');
+  // Other hands - overlapped backs
+  const counts = state.handCounts || [0,0,0,0];
+  const posMap = { south: 0, west: 1, north: 2, east: 3 };
+  ['north','west','east'].forEach(pos => {
+    const seat = (mySeat + (pos === 'north' ? 2 : pos === 'west' ? 1 : 3)) % 4;
+    document.getElementById(pos + '-hand').innerHTML = overlappedCards(counts[seat] || 0);
+  });
+
+  // Clear previous trick cards
+  ['north','west','east','south'].forEach(p => document.getElementById('trick-' + p).innerHTML = '');
+
+  // Place trick cards in fixed positions relative to viewer
+  (state.trick || []).forEach(t => {
+    const relative = (t.seat - mySeat + 4) % 4;
+    const pos = ['south','west','north','east'][relative];
+    document.getElementById('trick-' + pos).innerHTML = cardHTML(t.card);
+  });
+
+  // Last trick winner
+  const lastEl = document.getElementById('last-trick');
+  if (state.lastTrickWinner !== null && state.lastTrickWinner !== undefined) {
+    const winner = players.find(p => p.seat === state.lastTrickWinner);
+    lastEl.innerHTML = winner ? `Last trick: ${winner.name}` : '';
+  } else {
+    lastEl.innerHTML = '';
+  }
 
   if (state.phase === 'bid') document.getElementById('message').innerHTML = 'Bidding on the upcard suit. Accept as trump or pass.';
   else if (state.phase === 'play') document.getElementById('message').innerHTML = state.current === mySeat ? 'Your turn to play a card.' : 'Waiting for other player...';
