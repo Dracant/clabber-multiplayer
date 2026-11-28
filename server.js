@@ -102,7 +102,10 @@ io.on('connection', (socket) => {
   socket.on('bid', ({ action }) => {
     const code = socket.roomCode;
     const room = rooms[code];
-    if (!room || !room.game) return;
+    if (!room || !room.game || room.game.phase !== 'bid') return;
+    const player = room.players.find(p => p.id === socket.id);
+    if (!player || player.seat !== room.game.current) return;
+
     if (action === 'accept') {
       room.game.trump = room.game.upcard.suit;
       room.game.phase = 'play';
@@ -110,6 +113,15 @@ io.on('connection', (socket) => {
       room.game.upcardVisible = false;
       broadcastState(code);
       setTimeout(() => maybeAITurn(code), 1200);
+    } else if (action === 'pass') {
+      room.game.current = (room.game.current + 1) % 4;
+      // If everyone passed, redeal
+      if (room.game.current === (room.game.dealer + 1) % 4) {
+        setTimeout(() => startHand(room, code), 1000);
+      } else {
+        broadcastState(code);
+        setTimeout(() => maybeAITurn(code), 800);
+      }
     }
   });
 
@@ -178,15 +190,26 @@ function maybeAITurn(code) {
 
   if (room.game.phase === 'bid') {
     setTimeout(() => {
-      if (room.game && room.game.phase === 'bid' && room.game.upcard && Math.random() > 0.4) {
-        room.game.trump = room.game.upcard.suit;
-        room.game.phase = 'play';
-        room.game.current = (room.game.dealer + 1) % 4;
-        room.game.upcardVisible = false;
-        broadcastState(code);
-        setTimeout(() => maybeAITurn(code), 1200);
+      if (room.game && room.game.phase === 'bid' && room.game.upcard) {
+        if (Math.random() > 0.5) {
+          room.game.trump = room.game.upcard.suit;
+          room.game.phase = 'play';
+          room.game.current = (room.game.dealer + 1) % 4;
+          room.game.upcardVisible = false;
+          broadcastState(code);
+          setTimeout(() => maybeAITurn(code), 1200);
+        } else {
+          // AI passes
+          room.game.current = (room.game.current + 1) % 4;
+          if (room.game.current === (room.game.dealer + 1) % 4) {
+            setTimeout(() => startHand(room, code), 1000);
+          } else {
+            broadcastState(code);
+            setTimeout(() => maybeAITurn(code), 800);
+          }
+        }
       }
-    }, 2500);
+    }, 1500);
     return;
   }
 
@@ -204,17 +227,14 @@ function startHand(room, code) {
   const dealer = Math.floor(Math.random() * 4);
 
   // Deal 6 cards to each player. Last card dealt goes to the dealer and is the upcard.
-  let cardsDealt = 0;
   for (let i = 0; i < 24; i++) {
-    const seat = (dealer + 1 + i) % 4; // start dealing to left of dealer
+    const seat = (dealer + 1 + i) % 4;
     const card = deck.pop();
     if (i === 23) {
-      // Very last card is the upcard (dealer's 6th card)
       room._pendingUpcard = card;
     } else {
       hands[seat].push(card);
     }
-    cardsDealt++;
   }
   const upcard = room._pendingUpcard;
   delete room._pendingUpcard;
@@ -269,7 +289,7 @@ function broadcastState(code) {
       scores: room.scores,
       phase: room.game?.phase || 'lobby',
       current: room.game?.current,
-      dealer: room.game?.dealer ?? 0,
+      dealer: room.game?.dealer,
       trump: room.game?.trump,
       upcard: (room.game?.upcardVisible && room.game?.upcard) || null,
       trick: room.game?.trick || [],
