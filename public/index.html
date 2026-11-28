@@ -46,7 +46,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 </head>
 <body>
 <h1>Clabber Multiplayer</h1>
-<div class="version">v1.11</div>
+<div class="version">v1.12</div>
 <div id="lobby" class="lobby">
   <h2>Join or Create</h2>
   <input id="name" placeholder="Your name" maxlength="20"><br>
@@ -106,10 +106,10 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
     <button id="ackMeldBtn" onclick="ackMeld()" style="display:none; background:#28a;">OK (Melds)</button>
     <div id="suit-buttons" style="display:none;">
       Name trump: 
-      <button onclick="nameSuit('\u2660')">\u2660</button>
-      <button onclick="nameSuit('\u2665')">\u2665</button>
-      <button onclick="nameSuit('\u2666')">\u2666</button>
-      <button onclick="nameSuit('\u2663')">\u2663</button>
+      <button onclick="nameSuit('♠')">♠</button>
+      <button onclick="nameSuit('♥')">♥</button>
+      <button onclick="nameSuit('♦')">♦</button>
+      <button onclick="nameSuit('♣')">♣</button>
     </div>
   </div>
 </div>
