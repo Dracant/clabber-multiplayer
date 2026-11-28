@@ -1,1 +1,191 @@
-PLACEHOLDER_SERVER
+const express = require('express');
+const http = require('http');
+const { Server } = require('socket.io');
+const path = require('path');
+
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server);
+
+app.use(express.static(path.join(__dirname, 'public')));
+
+const rooms = {};
+
+const SUITS = ['♠', '♥', '♦', '♣'];
+const RANKS = ['9', '10', 'J', 'Q', 'K', 'A'];
+const TRUMP_RANK = { J: 5, 9: 4, A: 3, 10: 2, K: 1, Q: 0 };
+const NON_TRUMP_RANK = { A: 5, 10: 4, K: 3, Q: 2, J: 1, 9: 0 };
+
+function createDeck() {
+  const d = [];
+  for (const s of SUITS) for (const r of RANKS) d.push({ rank: r, suit: s });
+  return d;
+}
+
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function getRank(card, isTrump) {
+  return isTrump ? TRUMP_RANK[card.rank] : NON_TRUMP_RANK[card.rank];
+}
+
+function getPoints(card, isTrump) {
+  if (isTrump) return { J: 20, 9: 14, A: 11, 10: 10, K: 4, Q: 3 }[card.rank] || 0;
+  return { A: 11, 10: 10, K: 4, Q: 3, J: 2, 9: 0 }[card.rank] || 0;
+}
+
+function cardKey(card) {
+  return `${card.rank}${card.suit}`;
+}
+
+io.on('connection', (socket) => {
+  socket.on('createRoom', ({ name }) => {
+    const roomCode = Math.random().toString(36).substring(2, 6).toUpperCase();
+    rooms[roomCode] = {
+      players: [{ id: socket.id, name: name || 'Player', team: 0, seat: 0 }],
+      game: null,
+      scores: [0, 0]
+    };
+    socket.join(roomCode);
+    socket.roomCode = roomCode;
+    socket.emit('roomCreated', { roomCode, players: rooms[roomCode].players });
+  });
+
+  socket.on('joinRoom', ({ roomCode, name }) => {
+    roomCode = (roomCode || '').toUpperCase().trim();
+    const room = rooms[roomCode];
+    if (!room) return socket.emit('error', 'Room not found. Check the code and try again.');
+    if (room.players.length >= 4) return socket.emit('error', 'Room is full.');
+
+    const seat = room.players.length;
+    const team = seat % 2;
+    room.players.push({ id: socket.id, name: name || 'Player', team, seat });
+    socket.join(roomCode);
+    socket.roomCode = roomCode;
+    io.to(roomCode).emit('playerJoined', { players: room.players, roomCode });
+  });
+
+  socket.on('startGame', () => {
+    const code = socket.roomCode;
+    const room = rooms[code];
+    if (!room || room.players.length < 4) return socket.emit('error', 'Need 4 players');
+    startHand(room, code);
+  });
+
+  socket.on('bid', ({ action }) => {
+    const code = socket.roomCode;
+    const room = rooms[code];
+    if (!room || !room.game) return;
+    if (action === 'accept') {
+      room.game.trump = room.game.upcard.suit;
+      room.game.phase = 'play';
+      room.game.current = (room.game.dealer + 1) % 4;
+      broadcastState(code);
+    }
+  });
+
+  socket.on('playCard', ({ card }) => {
+    const code = socket.roomCode;
+    const room = rooms[code];
+    if (!room || !room.game || room.game.phase !== 'play') return;
+    const player = room.players.find(p => p.id === socket.id);
+    if (!player || player.seat !== room.game.current) return;
+
+    const hand = room.game.hands[player.seat];
+    const idx = hand.findIndex(c => cardKey(c) === cardKey(card));
+    if (idx === -1) return;
+
+    hand.splice(idx, 1);
+    room.game.trick.push({ seat: player.seat, card });
+
+    if (room.game.trick.length === 4) {
+      const winner = resolveTrick(room.game);
+      room.game.current = winner;
+      room.game.trick = [];
+      if (room.game.hands[0].length === 0) {
+        scoreHand(room);
+        setTimeout(() => startHand(room, code), 3000);
+      }
+    } else {
+      room.game.current = (room.game.current + 1) % 4;
+    }
+    broadcastState(code);
+  });
+
+  socket.on('disconnect', () => {
+    const code = socket.roomCode;
+    if (!code || !rooms[code]) return;
+    const room = rooms[code];
+    room.players = room.players.filter(p => p.id !== socket.id);
+    if (room.players.length === 0) delete rooms[code];
+    else io.to(code).emit('playerLeft', { players: room.players });
+  });
+});
+
+function startHand(room, code) {
+  const deck = shuffle(createDeck());
+  const hands = [[], [], [], []];
+  for (let i = 0; i < 6; i++) {
+    for (let p = 0; p < 4; p++) hands[p].push(deck.pop());
+  }
+  const upcard = deck.pop();
+  room.game = {
+    hands,
+    upcard,
+    trump: null,
+    phase: 'bid',
+    current: 1,
+    dealer: 0,
+    trick: [],
+    bidMaker: null
+  };
+  broadcastState(code);
+}
+
+function resolveTrick(game) {
+  const lead = game.trick[0].card.suit;
+  let best = game.trick[0];
+  let bestRank = getRank(best.card, best.card.suit === game.trump);
+  for (const t of game.trick.slice(1)) {
+    const isTrump = t.card.suit === game.trump;
+    const r = getRank(t.card, isTrump);
+    if (isTrump && (best.card.suit !== game.trump || r > bestRank)) {
+      best = t; bestRank = r;
+    } else if (t.card.suit === lead && best.card.suit !== game.trump && r > bestRank) {
+      best = t; bestRank = r;
+    }
+  }
+  return best.seat;
+}
+
+function scoreHand(room) {
+  room.scores[0] += 20;
+  room.scores[1] += 10;
+}
+
+function broadcastState(code) {
+  const room = rooms[code];
+  if (!room) return;
+  room.players.forEach(p => {
+    const state = {
+      players: room.players.map(pl => ({ name: pl.name, seat: pl.seat, team: pl.team })),
+      scores: room.scores,
+      phase: room.game?.phase || 'lobby',
+      current: room.game?.current,
+      trump: room.game?.trump,
+      upcard: room.game?.upcard,
+      trick: room.game?.trick || [],
+      hand: room.game?.hands[p.seat] || [],
+      mySeat: p.seat
+    };
+    io.to(p.id).emit('gameState', state);
+  });
+}
+
+const PORT = process.env.PORT || 3000;
+server.listen(PORT, () => console.log(`Server running on port ${PORT}`));
