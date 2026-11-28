@@ -46,7 +46,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 </head>
 <body>
 <h1>Clabber Multiplayer</h1>
-<div class="version">v1.12</div>
+<div class="version">v1.13</div>
 <div id="lobby" class="lobby">
   <h2>Join or Create</h2>
   <input id="name" placeholder="Your name" maxlength="20"><br>
@@ -81,6 +81,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
   <div id="melds"></div>
   <div id="summary"></div>
   <button id="okSummaryBtn" onclick="dismissSummary()" style="display:none; background:#28a;">OK</button>
+  <div id="meld-banner" style="display:none; background:rgba(100,80,0,0.8); padding:6px; margin:4px; border-radius:4px; font-weight:bold;"></div>
   <div id="board">
     <div id="north" class="player"><strong id="north-name">Partner</strong><div class="hand overlapped" id="north-hand"></div></div>
     <div id="west" class="player"><strong id="west-name">West</strong><div class="hand overlapped" id="west-hand"></div></div>
@@ -102,8 +103,8 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
     <button id="acceptBtn" onclick="acceptBid()">Accept Trump</button>
     <button id="passBtn" onclick="passBid()">Pass</button>
     <button id="newGameBtn" onclick="newGame()" style="display:none; background:#c60;">New Game</button>
-    <button id="showMeldBtn" onclick="showMeld()" style="display:none; background:#6a0;">Show My Meld</button>
-    <button id="ackMeldBtn" onclick="ackMeld()" style="display:none; background:#28a;">OK (Melds)</button>
+    <button id="claimMeldBtn" onclick="claimMeld()" style="display:none; background:#6a0;">Claim Meld</button>
+    <button id="showClaimedBtn" onclick="showClaimedMeld()" style="display:none; background:#a60;">Show Meld</button>
     <div id="suit-buttons" style="display:none;">
       Name trump: 
       <button onclick="nameSuit('♠')">♠</button>
@@ -161,8 +162,8 @@ function changeSeat() {
   const seat = parseInt(document.getElementById('newSeat').value);
   socket.emit('changeSeat', { seat });
 }
-function showMeld() { socket.emit('showMeld'); }
-function ackMeld() { socket.emit('ackMeld'); document.getElementById('ackMeldBtn').style.display = 'none'; }
+function claimMeld() { socket.emit('claimMeld'); }
+function showClaimedMeld() { socket.emit('showClaimedMeld'); }
 
 function playCard(card) {
   socket.emit('playCard', { card });
@@ -376,8 +377,16 @@ socket.on('gameState', (state) => {
     meldsEl.innerHTML = '';
   }
 
-  document.getElementById('showMeldBtn').style.display = (state.canShowMeld && !state.iShowedMeld) ? 'inline-block' : 'none';
-  document.getElementById('ackMeldBtn').style.display = (state.waitingForMeldAck && !state.iAckedMeld) ? 'inline-block' : 'none';
+  document.getElementById('claimMeldBtn').style.display = (state.meldClaimOpen && !state.iClaimedMeld) ? 'inline-block' : 'none';
+  document.getElementById('showClaimedBtn').style.display = state.iNeedShow ? 'inline-block' : 'none';
+
+  const banner = document.getElementById('meld-banner');
+  if (state.meldBanner) {
+    banner.innerHTML = state.meldBanner;
+    banner.style.display = 'block';
+  } else {
+    banner.style.display = 'none';
+  }
 
   const summaryEl = document.getElementById('summary');
   const okBtn = document.getElementById('okSummaryBtn');
