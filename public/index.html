@@ -19,6 +19,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 .card { width: 42px; height: 58px; background: white; color: black; border: 1px solid #333; border-radius: 4px; display: flex; flex-direction: column; justify-content: space-between; padding: 2px; font-weight: bold; font-size: 11px; cursor: pointer; flex-shrink: 0; }
 .card.red { color: #c00; }
 .card.back { background: linear-gradient(45deg, #1a4, #28a); color: white; justify-content: center; font-size: 10px; }
+.card.winner { box-shadow: 0 0 0 3px #0f0; transform: scale(1.08); }
 .overlapped { position: relative; height: 58px; }
 .overlapped .card { position: absolute; }
 #message { margin: 6px; padding: 6px; background: rgba(0,0,0,0.6); border-radius: 5px; min-height: 30px; font-size: 13px; }
@@ -87,6 +88,9 @@ let mySeat = -1;
 let roomCode = '';
 let players = [];
 
+const SUIT_ORDER = { '♠': 0, '♥': 1, '♦': 2, '♣': 3 };
+const RANK_ORDER = { 'A': 0, '10': 1, 'K': 2, 'Q': 3, 'J': 4, '9': 5 };
+
 function createRoom() {
   const name = document.getElementById('name').value || 'Player';
   socket.emit('createRoom', { name });
@@ -107,11 +111,23 @@ function playCard(card) {
   socket.emit('playCard', { card });
 }
 
-function cardHTML(card, clickable = false, back = false) {
+function cardHTML(card, clickable = false, back = false, isWinner = false) {
   if (back || !card) return `<div class="card back">🂠</div>`;
   const red = (card.suit === '♥' || card.suit === '♦') ? 'red' : '';
+  const winnerClass = isWinner ? ' winner' : '';
   const onclick = clickable ? `onclick='playCard(${JSON.stringify(card)})'` : '';
-  return `<div class="card ${red}" ${onclick}>${card.rank}<br>${card.suit}</div>`;
+  return `<div class="card ${red}${winnerClass}" ${onclick}>${card.rank}<br>${card.suit}</div>`;
+}
+
+function sortHand(hand, trump) {
+  if (!hand || !hand.length) return [];
+  return [...hand].sort((a, b) => {
+    const aTrump = a.suit === trump ? 0 : 1;
+    const bTrump = b.suit === trump ? 0 : 1;
+    if (aTrump !== bTrump) return aTrump - bTrump;
+    if (a.suit !== b.suit) return (SUIT_ORDER[a.suit] || 9) - (SUIT_ORDER[b.suit] || 9);
+    return (RANK_ORDER[a.rank] || 9) - (RANK_ORDER[b.rank] || 9);
+  });
 }
 
 function overlappedCards(count) {
@@ -187,12 +203,12 @@ socket.on('gameState', (state) => {
     upcardDiv.innerHTML = '';
   }
 
-  // Your hand - full size, in a row
-  document.getElementById('south-hand').innerHTML = (state.hand || []).map(c => cardHTML(c, state.phase === 'play' && state.current === mySeat)).join('');
+  // Sort and display your hand (trump leftmost)
+  const sortedHand = sortHand(state.hand || [], state.trump);
+  document.getElementById('south-hand').innerHTML = sortedHand.map(c => cardHTML(c, state.phase === 'play' && state.current === mySeat)).join('');
 
   // Other hands - overlapped backs
   const counts = state.handCounts || [0,0,0,0];
-  const posMap = { south: 0, west: 1, north: 2, east: 3 };
   ['north','west','east'].forEach(pos => {
     const seat = (mySeat + (pos === 'north' ? 2 : pos === 'west' ? 1 : 3)) % 4;
     document.getElementById(pos + '-hand').innerHTML = overlappedCards(counts[seat] || 0);
@@ -201,11 +217,13 @@ socket.on('gameState', (state) => {
   // Clear previous trick cards
   ['north','west','east','south'].forEach(p => document.getElementById('trick-' + p).innerHTML = '');
 
-  // Place trick cards in fixed positions relative to viewer
+  // Place trick cards, highlight winner if showing
+  const winningKey = state.winningCard ? `${state.winningCard.rank}${state.winningCard.suit}` : null;
   (state.trick || []).forEach(t => {
     const relative = (t.seat - mySeat + 4) % 4;
     const pos = ['south','west','north','east'][relative];
-    document.getElementById('trick-' + pos).innerHTML = cardHTML(t.card);
+    const isWinner = state.showWinning && winningKey && `${t.card.rank}${t.card.suit}` === winningKey;
+    document.getElementById('trick-' + pos).innerHTML = cardHTML(t.card, false, false, isWinner);
   });
 
   // Last trick winner
@@ -218,7 +236,10 @@ socket.on('gameState', (state) => {
   }
 
   if (state.phase === 'bid') document.getElementById('message').innerHTML = 'Bidding on the upcard suit. Accept as trump or pass.';
-  else if (state.phase === 'play') document.getElementById('message').innerHTML = state.current === mySeat ? 'Your turn to play a card.' : 'Waiting for other player...';
+  else if (state.phase === 'play') {
+    if (state.showWinning) document.getElementById('message').innerHTML = 'Winning card highlighted.';
+    else document.getElementById('message').innerHTML = state.current === mySeat ? 'Your turn to play a card.' : 'Waiting for other player...';
+  }
 });
 
 socket.on('error', (msg) => alert(msg));
