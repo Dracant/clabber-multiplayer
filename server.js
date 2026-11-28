@@ -44,6 +44,28 @@ function cardKey(card) {
   return `${card.rank}${card.suit}`;
 }
 
+function getLegalCards(hand, trick, trump) {
+  if (!trick || trick.length === 0) return hand.slice();
+  const leadSuit = trick[0].card.suit;
+  const hasLead = hand.some(c => c.suit === leadSuit);
+  if (hasLead) return hand.filter(c => c.suit === leadSuit);
+
+  const trumpsInHand = hand.filter(c => c.suit === trump);
+  if (trumpsInHand.length === 0) return hand.slice();
+
+  // Must trump, and must beat the highest trump already played if possible
+  const trumpPlayed = trick.filter(t => t.card.suit === trump);
+  if (trumpPlayed.length === 0) return trumpsInHand;
+
+  let highestTrumpRank = -1;
+  for (const t of trumpPlayed) {
+    const r = getRank(t.card, true);
+    if (r > highestTrumpRank) highestTrumpRank = r;
+  }
+  const beating = trumpsInHand.filter(c => getRank(c, true) > highestTrumpRank);
+  return beating.length > 0 ? beating : trumpsInHand;
+}
+
 io.on('connection', (socket) => {
   socket.on('createRoom', ({ name }) => {
     const roomCode = Math.random().toString(36).substring(2, 6).toUpperCase();
@@ -119,7 +141,6 @@ io.on('connection', (socket) => {
       } else if (action === 'pass') {
         room.game.current = (room.game.current + 1) % 4;
         if (room.game.current === (room.game.dealer + 1) % 4) {
-          // All passed first round — start second round
           room.game.phase = 'bid2';
           room.game.upcardVisible = false;
           room.game.current = (room.game.dealer + 1) % 4;
@@ -141,7 +162,6 @@ io.on('connection', (socket) => {
       } else if (action === 'pass') {
         room.game.current = (room.game.current + 1) % 4;
         if (room.game.current === (room.game.dealer + 1) % 4) {
-          // All passed second round — redeal, dealer moves left
           room.nextDealer = (room.game.dealer + 1) % 4;
           setTimeout(() => startHand(room, code), 1000);
         } else {
@@ -158,6 +178,11 @@ io.on('connection', (socket) => {
     if (!room || !room.game || room.game.phase !== 'play') return;
     const player = room.players.find(p => p.id === socket.id);
     if (!player || player.seat !== room.game.current) return;
+
+    const legal = getLegalCards(room.game.hands[player.seat], room.game.trick, room.game.trump);
+    if (!legal.some(c => cardKey(c) === cardKey(card))) {
+      return socket.emit('error', 'That card is not a legal play.');
+    }
 
     playCardForSeat(room, player.seat, card, code);
   });
@@ -281,7 +306,9 @@ function maybeAITurn(code) {
   if (room.game.phase === 'play') {
     const hand = room.game.hands[currentPlayer.seat];
     if (hand.length === 0) return;
-    const card = hand[Math.floor(Math.random() * hand.length)];
+    const legal = getLegalCards(hand, room.game.trick, room.game.trump);
+    if (legal.length === 0) return;
+    const card = legal[Math.floor(Math.random() * legal.length)];
     playCardForSeat(room, currentPlayer.seat, card, code);
   }
 }
@@ -380,6 +407,9 @@ function broadcastState(code) {
       showWinning: !!room.game?.showWinning,
       winningCard: room.game?.winningCard || null,
       hand: room.game?.hands[p.seat] || [],
+      legalCards: room.game?.phase === 'play' && room.game?.current === p.seat
+        ? getLegalCards(room.game.hands[p.seat] || [], room.game.trick, room.game.trump).map(cardKey)
+        : [],
       handCounts: room.game?.hands.map(h => h.length) || [0,0,0,0],
       mySeat: p.seat,
       gameStarted: !!room.game,
