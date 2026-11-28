@@ -163,9 +163,8 @@ function maybeAITurn(code) {
   if (!currentPlayer || !currentPlayer.isAI) return;
 
   if (room.game.phase === 'bid') {
-    // Delay AI bidding so humans can see the upcard
     setTimeout(() => {
-      if (room.game && room.game.phase === 'bid' && Math.random() > 0.4) {
+      if (room.game && room.game.phase === 'bid' && room.game.upcard && Math.random() > 0.4) {
         room.game.trump = room.game.upcard.suit;
         room.game.phase = 'play';
         room.game.current = (room.game.dealer + 1) % 4;
@@ -187,10 +186,15 @@ function maybeAITurn(code) {
 function startHand(room, code) {
   const deck = shuffle(createDeck());
   const hands = [[], [], [], []];
-  for (let i = 0; i < 6; i++) {
+  // Deal 5 cards to each player first (20 cards), then one more round leaving the last card as upcard
+  for (let i = 0; i < 5; i++) {
     for (let p = 0; p < 4; p++) hands[p].push(deck.pop());
   }
-  const upcard = deck.pop();
+  // Deal the 6th card to each, but the very last card of the deck is the upcard
+  for (let p = 0; p < 3; p++) hands[p].push(deck.pop());
+  const upcard = deck.pop(); // last card is the upcard
+  hands[3].push(deck.length ? deck.pop() : upcard); // safety
+
   room.game = {
     hands,
     upcard,
