@@ -33,6 +33,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 .dealer-tag { color: #ff0; font-size: 0.8em; }
 #trump-display { font-size: 1.1em; font-weight: bold; color: #ff0; margin: 2px; }
 #last-trick { font-size: 0.9em; margin: 2px; color: #ccc; }
+#melds { font-size: 0.85em; margin: 4px; background: rgba(0,0,0,0.5); padding: 4px; border-radius: 4px; min-height: 20px; }
 .trick-pos { position: absolute; }
 .trick-north { top: 5px; left: 50%; transform: translateX(-50%); }
 .trick-south { bottom: 5px; left: 50%; transform: translateX(-50%); }
@@ -44,7 +45,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 </head>
 <body>
 <h1>Clabber Multiplayer</h1>
-<div class="version">v1.4</div>
+<div class="version">v1.5</div>
 <div id="lobby" class="lobby">
   <h2>Join or Create</h2>
   <input id="name" placeholder="Your name" maxlength="20"><br>
@@ -66,6 +67,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
   <div id="trump-display">Trump: --</div>
   <div id="scores">Us: 0 | Them: 0</div>
   <div id="last-trick"></div>
+  <div id="melds"></div>
   <div id="board">
     <div id="north" class="player"><strong id="north-name">Partner</strong><div class="hand overlapped" id="north-hand"></div></div>
     <div id="west" class="player"><strong id="west-name">West</strong><div class="hand overlapped" id="west-hand"></div></div>
@@ -87,10 +89,10 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
     <button id="passBtn" onclick="passBid()">Pass</button>
     <div id="suit-buttons" style="display:none;">
       Name trump: 
-      <button onclick="nameSuit('♠')">♠</button>
-      <button onclick="nameSuit('♥')">♥</button>
-      <button onclick="nameSuit('♦')">♦</button>
-      <button onclick="nameSuit('♣')">♣</button>
+      <button onclick="nameSuit('\u2660')">\u2660</button>
+      <button onclick="nameSuit('\u2665')">\u2665</button>
+      <button onclick="nameSuit('\u2666')">\u2666</button>
+      <button onclick="nameSuit('\u2663')">\u2663</button>
     </div>
   </div>
 </div>
@@ -102,7 +104,7 @@ let mySeat = -1;
 let roomCode = '';
 let players = [];
 
-const SUIT_ORDER = { '♠': 0, '♥': 1, '♦': 2, '♣': 3 };
+const SUIT_ORDER = { '\u2660': 0, '\u2665': 1, '\u2666': 2, '\u2663': 3 };
 const TRUMP_RANK = { 'J': 5, '9': 4, 'A': 3, '10': 2, 'K': 1, 'Q': 0 };
 const NON_TRUMP_RANK = { 'A': 5, '10': 4, 'K': 3, 'Q': 2, 'J': 1, '9': 0 };
 
@@ -133,8 +135,8 @@ function playCard(card) {
 }
 
 function cardHTML(card, clickable = false, back = false, isWinner = false, isIllegal = false) {
-  if (back || !card) return `<div class="card back">🂠</div>`;
-  const red = (card.suit === '♥' || card.suit === '♦') ? 'red' : '';
+  if (back || !card) return `<div class="card back">\uD83C\uDCA0</div>`;
+  const red = (card.suit === '\u2665' || card.suit === '\u2666') ? 'red' : '';
   const winnerClass = isWinner ? ' winner' : '';
   const illegalClass = isIllegal ? ' illegal' : '';
   const onclick = (clickable && !isIllegal) ? `onclick='playCard(${JSON.stringify(card)})'` : '';
@@ -157,7 +159,7 @@ function overlappedCards(count) {
   let html = '';
   for (let i = 0; i < Math.min(count, 6); i++) {
     const left = i * 8;
-    html += `<div class="card back" style="left:${left}px; z-index:${i};">🂠</div>`;
+    html += `<div class="card back" style="left:${left}px; z-index:${i};">\uD83C\uDCA0</div>`;
   }
   return html;
 }
@@ -178,6 +180,27 @@ function updatePlayerNames(playersList, mySeat, dealer, current) {
       playerDiv.classList.toggle('current', current === seat);
     }
   });
+}
+
+function formatMelds(melds, playersList, mySeat) {
+  if (!melds) return '';
+  let html = '';
+  const positions = ['south', 'west', 'north', 'east'];
+  for (let offset = 0; offset < 4; offset++) {
+    const seat = (mySeat + offset) % 4;
+    const playerMelds = melds[seat] || [];
+    if (playerMelds.length === 0) continue;
+    const player = playersList.find(p => p.seat === seat);
+    const name = player ? player.name : positions[offset];
+    const descs = playerMelds.map(m => {
+      if (m.type === 'four') return `Four ${m.rank}s (${m.points})`;
+      if (m.type === 'seq') return `${m.length}-card sequence (${m.points})`;
+      if (m.type === 'bell') return `Bell (${m.points})`;
+      return '';
+    }).filter(Boolean);
+    if (descs.length) html += `<div>${name}: ${descs.join(', ')}</div>`;
+  }
+  return html;
 }
 
 function enterGame(code, playersList) {
@@ -270,16 +293,23 @@ socket.on('gameState', (state) => {
     lastEl.innerHTML = '';
   }
 
+  const meldsEl = document.getElementById('melds');
+  if (state.showMelds && state.melds) {
+    meldsEl.innerHTML = formatMelds(state.melds, players, mySeat) || 'No melds';
+  } else {
+    meldsEl.innerHTML = '';
+  }
+
   if (state.gameOver) {
     const winner = state.scores[0] >= 500 ? 'Us' : 'Them';
     document.getElementById('message').innerHTML = `<strong>${winner} win the game! (${state.scores[0]} - ${state.scores[1]})</strong>`;
   } else if (state.phase === 'bid') {
-    document.getElementById('message').innerHTML = isMyTurn ? 'Your turn: Accept the upcard as trump or Pass.' : 'Waiting for bidding...';
+    document.getElementById('message').innerHTML = isMyTurn ? 'Your turn: Accept the upcard as trump or Pass. (Must hold the suit.)' : 'Waiting for bidding...';
   } else if (state.phase === 'bid2') {
-    document.getElementById('message').innerHTML = isMyTurn ? 'Second round: Name any trump suit or Pass.' : 'Waiting for second-round bidding...';
+    document.getElementById('message').innerHTML = isMyTurn ? 'Second round: Name a different trump suit or Pass. (Must hold it.)' : 'Waiting for second-round bidding...';
   } else if (state.phase === 'play') {
     if (state.showWinning) document.getElementById('message').innerHTML = 'Winning card highlighted.';
-    else document.getElementById('message').innerHTML = isMyTurn ? 'Your turn — play a highlighted card.' : 'Waiting for other player...';
+    else document.getElementById('message').innerHTML = isMyTurn ? 'Your turn \u2014 play a highlighted card.' : 'Waiting for other player...';
   }
 });
 
