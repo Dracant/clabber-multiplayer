@@ -264,48 +264,44 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('showMeld', () => {
+  socket.on('claimMeld', () => {
     const code = socket.roomCode;
     const room = rooms[code];
-    if (!room || !room.game || !room.game.canShowMeld) return;
+    if (!room || !room.game || !room.game.meldClaimOpen) return;
     const player = room.players.find(p => p.id === socket.id);
     if (!player) return;
-    if (!room.game.showedMeld) room.game.showedMeld = new Set();
-    room.game.showedMeld.add(player.seat);
-    room.game.shownMelds = room.game.shownMelds || [[], [], [], []];
+    if (!room.game.claimedMeld) room.game.claimedMeld = new Set();
+    if (room.game.claimedMeld.has(player.seat)) return;
+    room.game.claimedMeld.add(player.seat);
+
     const hand = room.game.hands[player.seat];
-    const melds = detectMelds(hand, room.game.trump);
+    const melds = detectMelds(hand, room.game.trump).filter(m => m.type !== 'bell');
+    if (melds.length > 0) {
+      room.game.claimedValid = room.game.claimedValid || new Set();
+      room.game.claimedValid.add(player.seat);
+      room.game.pendingShow = room.game.pendingShow || new Set();
+      room.game.pendingShow.add(player.seat);
+      room.game.meldBanner = (room.game.meldBanner || '') + player.name + ' claims meld. ';
+    }
+    broadcastState(code);
+  });
+
+  socket.on('showClaimedMeld', () => {
+    const code = socket.roomCode;
+    const room = rooms[code];
+    if (!room || !room.game || !room.game.pendingShow) return;
+    const player = room.players.find(p => p.id === socket.id);
+    if (!player || !room.game.pendingShow.has(player.seat)) return;
+    room.game.pendingShow.delete(player.seat);
+    const hand = room.game.hands[player.seat];
+    const melds = detectMelds(hand, room.game.trump).filter(m => m.type !== 'bell');
+    room.game.shownMelds = room.game.shownMelds || [[], [], [], []];
     room.game.shownMelds[player.seat] = melds.map(m => ({
       ...m,
       remaining: m.cards.filter(c => hand.some(h => cardKey(h) === cardKey(c)))
     }));
+    room.game.meldBanner = (room.game.meldBanner || '') + player.name + ' shows meld. ';
     broadcastState(code);
-    const humans = room.players.filter(p => !p.isAI);
-    if (humans.every(p => room.game.showedMeld.has(p.seat))) {
-      room.game.canShowMeld = false;
-      room.game.waitingForMeldAck = true;
-      room.game.ackedMeld = new Set();
-      broadcastState(code);
-    }
-  });
-
-  socket.on('ackMeld', () => {
-    const code = socket.roomCode;
-    const room = rooms[code];
-    if (!room || !room.game || !room.game.waitingForMeldAck) return;
-    const player = room.players.find(p => p.id === socket.id);
-    if (!player) return;
-    if (!room.game.ackedMeld) room.game.ackedMeld = new Set();
-    room.game.ackedMeld.add(player.seat);
-    const humans = room.players.filter(p => !p.isAI);
-    if (humans.every(p => room.game.ackedMeld.has(p.seat))) {
-      room.game.waitingForMeldAck = false;
-      room.game.showMelds = true;
-      broadcastState(code);
-      setTimeout(() => maybeAITurn(code), 800);
-    } else {
-      broadcastState(code);
-    }
   });
 
   socket.on('leaveGame', () => {
@@ -360,6 +356,7 @@ io.on('connection', (socket) => {
         room.game.phase = 'play';
         room.game.current = (room.game.dealer + 1) % 4;
         room.game.upcardVisible = false;
+        room.game.meldClaimOpen = true;
         processMelds(room);
         broadcastState(code);
         setTimeout(() => maybeAITurn(code), 1200);
@@ -389,6 +386,7 @@ io.on('connection', (socket) => {
         room.game.trumpMakerTeam = player.team;
         room.game.phase = 'play';
         room.game.current = (room.game.dealer + 1) % 4;
+        room.game.meldClaimOpen = true;
         processMelds(room);
         broadcastState(code);
         setTimeout(() => maybeAITurn(code), 1200);
@@ -443,12 +441,17 @@ function playCardForSeat(room, seat, card, code) {
   room.game.trick.push({ seat, card });
 
   const cardsPlayed = 24 - room.game.hands.reduce((s, h) => s + h.length, 0);
-  if (cardsPlayed === 1 && !room.game.meldPhaseDone) {
-    room.game.canShowMeld = true;
-    room.game.meldPhaseDone = true;
-    room.game.processing = false;
-    broadcastState(code);
-    return;
+  if (cardsPlayed === 1) {
+    room.game.meldClaimOpen = false;
+  }
+  if (cardsPlayed === 2) {
+    for (let s = 0; s < 4; s++) {
+      const h = room.game.hands[s];
+      if (h.some(c => c.rank === 'K' && c.suit === room.game.trump) && h.some(c => c.rank === 'Q' && c.suit === room.game.trump)) {
+        const p = room.players.find(pl => pl.seat === s);
+        if (p) room.game.meldBanner = (room.game.meldBanner || '') + p.name + ' has Bell. ';
+      }
+    }
   }
 
   if (room.game.trick.length === 4) {
@@ -521,6 +524,7 @@ function maybeAITurn(code) {
           room.game.phase = 'play';
           room.game.current = (room.game.dealer + 1) % 4;
           room.game.upcardVisible = false;
+          room.game.meldClaimOpen = true;
           processMelds(room);
           broadcastState(code);
           setTimeout(() => maybeAITurn(code), 1200);
@@ -546,6 +550,7 @@ function maybeAITurn(code) {
           room.game.trumpMakerTeam = currentPlayer.team;
           room.game.phase = 'play';
           room.game.current = (room.game.dealer + 1) % 4;
+          room.game.meldClaimOpen = true;
           processMelds(room);
           broadcastState(code);
           setTimeout(() => maybeAITurn(code), 1200);
@@ -621,12 +626,12 @@ function startHand(room, code) {
     processing: false,
     waitingForDismiss: false,
     dismissed: new Set(),
-    canShowMeld: false,
-    waitingForMeldAck: false,
-    showedMeld: new Set(),
-    ackedMeld: new Set(),
-    shownMelds: [[], [], [], []],
-    meldPhaseDone: false
+    meldClaimOpen: false,
+    claimedMeld: new Set(),
+    claimedValid: new Set(),
+    pendingShow: new Set(),
+    meldBanner: '',
+    shownMelds: [[], [], [], []]
   };
   broadcastState(code);
   setTimeout(() => maybeAITurn(code), 1500);
@@ -724,10 +729,10 @@ function broadcastState(code) {
       showSummary: !!room.game?.showSummary,
       waitingForDismiss: !!room.game?.waitingForDismiss,
       dismissedSeats: room.game?.dismissed ? Array.from(room.game.dismissed) : [],
-      canShowMeld: !!room.game?.canShowMeld,
-      waitingForMeldAck: !!room.game?.waitingForMeldAck,
-      iShowedMeld: room.game?.showedMeld ? room.game.showedMeld.has(p.seat) : false,
-      iAckedMeld: room.game?.ackedMeld ? room.game.ackedMeld.has(p.seat) : false,
+      meldClaimOpen: !!room.game?.meldClaimOpen,
+      iClaimedMeld: room.game?.claimedMeld ? room.game.claimedMeld.has(p.seat) : false,
+      iNeedShow: room.game?.pendingShow ? room.game.pendingShow.has(p.seat) : false,
+      meldBanner: room.game?.meldBanner || '',
       shownMelds: room.game?.shownMelds || [[], [], [], []]
     };
     io.to(p.id).emit('gameState', state);
