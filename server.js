@@ -201,19 +201,24 @@ function maybeAITurn(code) {
 function startHand(room, code) {
   const deck = shuffle(createDeck());
   const hands = [[], [], [], []];
-  for (let i = 0; i < 6; i++) {
-    for (let p = 0; p < 4; p++) {
-      const card = deck.pop();
-      if (i === 5 && p === 3) {
-        room._pendingUpcard = card;
-      } else {
-        hands[p].push(card);
-      }
+  const dealer = Math.floor(Math.random() * 4);
+
+  // Deal 6 cards to each player. Last card dealt goes to the dealer and is the upcard.
+  let cardsDealt = 0;
+  for (let i = 0; i < 24; i++) {
+    const seat = (dealer + 1 + i) % 4; // start dealing to left of dealer
+    const card = deck.pop();
+    if (i === 23) {
+      // Very last card is the upcard (dealer's 6th card)
+      room._pendingUpcard = card;
+    } else {
+      hands[seat].push(card);
     }
+    cardsDealt++;
   }
   const upcard = room._pendingUpcard;
   delete room._pendingUpcard;
-  hands[3].push(upcard);
+  hands[dealer].push(upcard);
 
   room.game = {
     hands,
@@ -221,8 +226,8 @@ function startHand(room, code) {
     upcardVisible: true,
     trump: null,
     phase: 'bid',
-    current: 1,
-    dealer: 0,
+    current: (dealer + 1) % 4,
+    dealer,
     trick: [],
     lastTrickWinner: null,
     showWinning: false,
