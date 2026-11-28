@@ -100,28 +100,54 @@ io.on('connection', (socket) => {
     startHand(room, code);
   });
 
-  socket.on('bid', ({ action }) => {
+  socket.on('bid', ({ action, suit }) => {
     const code = socket.roomCode;
     const room = rooms[code];
-    if (!room || !room.game || room.game.phase !== 'bid') return;
+    if (!room || !room.game || (room.game.phase !== 'bid' && room.game.phase !== 'bid2')) return;
     const player = room.players.find(p => p.id === socket.id);
     if (!player || player.seat !== room.game.current) return;
 
-    if (action === 'accept') {
-      room.game.trump = room.game.upcard.suit;
-      room.game.trumpCaller = player.seat;
-      room.game.phase = 'play';
-      room.game.current = (room.game.dealer + 1) % 4;
-      room.game.upcardVisible = false;
-      broadcastState(code);
-      setTimeout(() => maybeAITurn(code), 1200);
-    } else if (action === 'pass') {
-      room.game.current = (room.game.current + 1) % 4;
-      if (room.game.current === (room.game.dealer + 1) % 4) {
-        setTimeout(() => startHand(room, code), 1000);
-      } else {
+    if (room.game.phase === 'bid') {
+      if (action === 'accept') {
+        room.game.trump = room.game.upcard.suit;
+        room.game.trumpCaller = player.seat;
+        room.game.phase = 'play';
+        room.game.current = (room.game.dealer + 1) % 4;
+        room.game.upcardVisible = false;
         broadcastState(code);
-        setTimeout(() => maybeAITurn(code), 800);
+        setTimeout(() => maybeAITurn(code), 1200);
+      } else if (action === 'pass') {
+        room.game.current = (room.game.current + 1) % 4;
+        if (room.game.current === (room.game.dealer + 1) % 4) {
+          // All passed first round — start second round
+          room.game.phase = 'bid2';
+          room.game.upcardVisible = false;
+          room.game.current = (room.game.dealer + 1) % 4;
+          broadcastState(code);
+          setTimeout(() => maybeAITurn(code), 800);
+        } else {
+          broadcastState(code);
+          setTimeout(() => maybeAITurn(code), 800);
+        }
+      }
+    } else if (room.game.phase === 'bid2') {
+      if (action === 'name' && suit && SUITS.includes(suit)) {
+        room.game.trump = suit;
+        room.game.trumpCaller = player.seat;
+        room.game.phase = 'play';
+        room.game.current = (room.game.dealer + 1) % 4;
+        broadcastState(code);
+        setTimeout(() => maybeAITurn(code), 1200);
+      } else if (action === 'pass') {
+        room.game.current = (room.game.current + 1) % 4;
+        if (room.game.current === (room.game.dealer + 1) % 4) {
+          // All passed second round — redeal, dealer moves left
+          room.nextDealer = (room.game.dealer + 1) % 4;
+          setTimeout(() => startHand(room, code), 1000);
+        } else {
+          broadcastState(code);
+          setTimeout(() => maybeAITurn(code), 800);
+        }
       }
     }
   });
@@ -160,12 +186,10 @@ function playCardForSeat(room, seat, card, code) {
     room.game.winningCard = winningCard;
     room.game.showWinning = true;
 
-    // Track tricks won by team
     const team = winnerSeat % 2;
     if (!room.game.tricksWon) room.game.tricksWon = [0, 0];
     room.game.tricksWon[team]++;
 
-    // Collect cards for scoring
     if (!room.game.captured) room.game.captured = [[], []];
     room.game.trick.forEach(t => room.game.captured[team].push(t.card));
 
@@ -205,10 +229,11 @@ function maybeAITurn(code) {
   const currentPlayer = room.players.find(p => p.seat === room.game.current);
   if (!currentPlayer || !currentPlayer.isAI) return;
 
-  if (room.game.phase === 'bid') {
+  if (room.game.phase === 'bid' || room.game.phase === 'bid2') {
     setTimeout(() => {
-      if (room.game && room.game.phase === 'bid' && room.game.upcard) {
-        if (Math.random() > 0.5) {
+      if (!room.game) return;
+      if (room.game.phase === 'bid') {
+        if (Math.random() > 0.55) {
           room.game.trump = room.game.upcard.suit;
           room.game.trumpCaller = currentPlayer.seat;
           room.game.phase = 'play';
@@ -219,6 +244,29 @@ function maybeAITurn(code) {
         } else {
           room.game.current = (room.game.current + 1) % 4;
           if (room.game.current === (room.game.dealer + 1) % 4) {
+            room.game.phase = 'bid2';
+            room.game.upcardVisible = false;
+            room.game.current = (room.game.dealer + 1) % 4;
+            broadcastState(code);
+            setTimeout(() => maybeAITurn(code), 800);
+          } else {
+            broadcastState(code);
+            setTimeout(() => maybeAITurn(code), 800);
+          }
+        }
+      } else if (room.game.phase === 'bid2') {
+        if (Math.random() > 0.6) {
+          const suit = SUITS[Math.floor(Math.random() * 4)];
+          room.game.trump = suit;
+          room.game.trumpCaller = currentPlayer.seat;
+          room.game.phase = 'play';
+          room.game.current = (room.game.dealer + 1) % 4;
+          broadcastState(code);
+          setTimeout(() => maybeAITurn(code), 1200);
+        } else {
+          room.game.current = (room.game.current + 1) % 4;
+          if (room.game.current === (room.game.dealer + 1) % 4) {
+            room.nextDealer = (room.game.dealer + 1) % 4;
             setTimeout(() => startHand(room, code), 1000);
           } else {
             broadcastState(code);
@@ -226,7 +274,7 @@ function maybeAITurn(code) {
           }
         }
       }
-    }, 1500);
+    }, 1400);
     return;
   }
 
@@ -306,7 +354,6 @@ function scoreHand(room) {
       pts[team] += getPoints(card, card.suit === trump);
     }
   }
-  // Last trick bonus (10 points)
   const lastWinnerTeam = room.game.lastTrickWinner % 2;
   pts[lastWinnerTeam] += 10;
 
