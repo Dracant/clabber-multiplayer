@@ -7,6 +7,7 @@
 <style>
 body { font-family: Arial, sans-serif; background: #0a5c0a; color: white; margin: 0; padding: 5px; text-align: center; font-size: 14px; }
 h1 { margin: 2px 0; font-size: 1.4em; }
+.version { font-size: 0.75em; color: #aaa; margin-bottom: 4px; }
 .lobby { background: rgba(0,0,0,0.5); padding: 15px; border-radius: 10px; max-width: 400px; margin: 20px auto; }
 input, button, select { padding: 8px; margin: 4px; font-size: 15px; }
 button { background: #28a; color: white; border: none; border-radius: 5px; cursor: pointer; }
@@ -38,6 +39,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 </head>
 <body>
 <h1>Clabber Multiplayer</h1>
+<div class="version">v1.1</div>
 <div id="lobby" class="lobby">
   <h2>Join or Create</h2>
   <input id="name" placeholder="Your name" maxlength="20"><br>
@@ -132,7 +134,6 @@ function sortHand(hand, trump) {
     const bTrump = b.suit === trump ? 0 : 1;
     if (aTrump !== bTrump) return aTrump - bTrump;
     if (a.suit !== b.suit) return (SUIT_ORDER[a.suit] || 9) - (SUIT_ORDER[b.suit] || 9);
-    // Higher rank first within the suit
     return getSortRank(b, trump) - getSortRank(a, trump);
   });
 }
@@ -201,7 +202,12 @@ socket.on('gameState', (state) => {
   }
 
   document.getElementById('scores').innerHTML = `Us: ${state.scores[0]} | Them: ${state.scores[1]}`;
-  document.getElementById('trump-display').innerHTML = state.trump ? `Trump: ${state.trump}` : 'Trump: --';
+  let trumpText = state.trump ? `Trump: ${state.trump}` : 'Trump: --';
+  if (state.trump && state.trumpCaller !== null && state.trumpCaller !== undefined) {
+    const caller = players.find(p => p.seat === state.trumpCaller);
+    if (caller) trumpText += ` (called by ${caller.name})`;
+  }
+  document.getElementById('trump-display').innerHTML = trumpText;
 
   const upcardDiv = document.getElementById('upcard');
   if (state.phase === 'bid' && state.upcard) {
