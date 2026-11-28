@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Clabber Multiplayer</title>
+<style>
+body { font-family: Arial, sans-serif; background: #0a5c0a; color: white; text-align: center; padding: 20px; }
+.lobby { background: rgba(0,0,0,0.5); padding: 20px; border-radius: 10px; max-width: 400px; margin: 40px auto; }
+input, button { padding: 10px; margin: 5px; font-size: 16px; }
+button { background: #28a; color: white; border: none; border-radius: 5px; cursor: pointer; }
+</style>
+</head>
+<body>
+<h1>Clabber Multiplayer</h1>
+<div class="lobby" id="lobby">
+  <h2>Join a Game</h2>
+  <input id="name" placeholder="Your name" maxlength="20"><br>
+  <button onclick="createRoom()">Create Room</button><br>
+  <input id="code" placeholder="Room code" maxlength="6" style="text-transform:uppercase;"><br>
+  <button onclick="joinRoom()">Join Room</button>
+</div>
+<div id="status"></div>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const socket = io();
+let myName = '';
+
+function createRoom() {
+  myName = document.getElementById('name').value || 'Player';
+  socket.emit('createRoom', { name: myName });
+}
+function joinRoom() {
+  myName = document.getElementById('name').value || 'Player';
+  const code = document.getElementById('code').value.toUpperCase();
+  socket.emit('joinRoom', { roomCode: code, name: myName });
+}
+
+socket.on('roomCreated', (data) => {
+  document.getElementById('status').innerHTML = 'Room created: <strong>' + data.roomCode + '</strong><br>Share this code. Waiting for players...';
+});
+socket.on('playerJoined', (data) => {
+  document.getElementById('status').innerHTML = 'Players: ' + data.players.map(p => p.name).join(', ');
+});
+socket.on('error', (msg) => alert(msg));
+</script>
+</body>
+</html>
