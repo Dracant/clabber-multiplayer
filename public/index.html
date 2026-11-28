@@ -50,6 +50,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
   </div>
   <div id="message">Waiting for game...</div>
   <div id="controls">
+    <button id="addAIBtn" onclick="addAI()" style="display:none;">Add Computer Player</button>
     <button id="startBtn" onclick="startGame()" style="display:none;">Start Game</button>
     <button onclick="acceptBid()">Accept Trump</button>
     <button onclick="passBid()">Pass</button>
@@ -72,6 +73,7 @@ function joinRoom() {
   socket.emit('joinRoom', { roomCode: code, name });
 }
 function startGame() { socket.emit('startGame'); }
+function addAI() { socket.emit('addAI'); }
 function acceptBid() { socket.emit('bid', { action: 'accept' }); }
 function passBid() { socket.emit('bid', { action: 'pass' }); }
 
@@ -92,11 +94,12 @@ function enterGame(code, players) {
   document.getElementById('game').style.display = 'block';
   document.getElementById('room-code').innerHTML = `Room Code: <strong>${code}</strong>`;
   document.getElementById('status').innerHTML = `Players (${players.length}/4): ${players.map(p => p.name).join(', ')}`;
+  document.getElementById('addAIBtn').style.display = players.length < 4 ? 'inline-block' : 'none';
   if (players.length === 4) {
     document.getElementById('startBtn').style.display = 'inline-block';
     document.getElementById('message').innerHTML = 'All players joined! Anyone can click Start Game.';
   } else {
-    document.getElementById('message').innerHTML = 'Waiting for more players... Share the room code above.';
+    document.getElementById('message').innerHTML = 'Waiting for more players... Share the room code or add computer players.';
   }
 }
 
@@ -123,11 +126,6 @@ socket.on('gameState', (state) => {
 
   if (state.phase === 'bid') document.getElementById('message').innerHTML = 'Bidding... Accept the upcard suit as trump or pass.';
   else if (state.phase === 'play') document.getElementById('message').innerHTML = state.current === mySeat ? 'Your turn to play a card.' : 'Waiting for other player...';
-  else if (document.getElementById('message').innerHTML.includes('Waiting')) {
-    // keep waiting message
-  } else {
-    document.getElementById('message').innerHTML = 'Game in progress';
-  }
 });
 
 socket.on('error', (msg) => alert(msg));
