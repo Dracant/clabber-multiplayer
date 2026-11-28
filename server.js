@@ -12,10 +12,11 @@ app.use(express.static(path.join(__dirname, 'public')));
 const rooms = {};
 let aiCounter = 0;
 
-const SUITS = ['♠', '♥', '♦', '♣'];
+const SUITS = ['\u2660', '\u2665', '\u2666', '\u2663'];
 const RANKS = ['9', '10', 'J', 'Q', 'K', 'A'];
 const TRUMP_RANK = { J: 5, 9: 4, A: 3, 10: 2, K: 1, Q: 0 };
 const NON_TRUMP_RANK = { A: 5, 10: 4, K: 3, Q: 2, J: 1, 9: 0 };
+const SEQ_RANK = { A: 5, K: 4, Q: 3, J: 2, 10: 1, 9: 0 };
 
 function createDeck() {
   const d = [];
@@ -44,6 +45,10 @@ function cardKey(card) {
   return `${card.rank}${card.suit}`;
 }
 
+function hasTrump(hand, suit) {
+  return hand.some(c => c.suit === suit);
+}
+
 function getLegalCards(hand, trick, trump) {
   if (!trick || trick.length === 0) return hand.slice();
   const leadSuit = trick[0].card.suit;
@@ -53,7 +58,6 @@ function getLegalCards(hand, trick, trump) {
   const trumpsInHand = hand.filter(c => c.suit === trump);
   if (trumpsInHand.length === 0) return hand.slice();
 
-  // Must trump, and must beat the highest trump already played if possible
   const trumpPlayed = trick.filter(t => t.card.suit === trump);
   if (trumpPlayed.length === 0) return trumpsInHand;
 
@@ -64,6 +68,126 @@ function getLegalCards(hand, trick, trump) {
   }
   const beating = trumpsInHand.filter(c => getRank(c, true) > highestTrumpRank);
   return beating.length > 0 ? beating : trumpsInHand;
+}
+
+// Meld detection
+function detectMelds(hand, trump) {
+  const melds = [];
+  // Four of a kind
+  const byRank = {};
+  hand.forEach(c => {
+    if (!byRank[c.rank]) byRank[c.rank] = [];
+    byRank[c.rank].push(c);
+  });
+  for (const rank of Object.keys(byRank)) {
+    if (byRank[rank].length >= 4) {
+      let points = 100;
+      if (rank === 'J') points = 200;
+      melds.push({ type: 'four', rank, points, cards: byRank[rank].slice(0, 4) });
+    }
+  }
+
+  // Sequences (using SEQ_RANK)
+  const bySuit = {};
+  hand.forEach(c => {
+    if (!bySuit[c.suit]) bySuit[c.suit] = [];
+    bySuit[c.suit].push(c);
+  });
+  for (const suit of Object.keys(bySuit)) {
+    const cards = bySuit[suit].slice().sort((a, b) => SEQ_RANK[b.rank] - SEQ_RANK[a.rank]);
+    if (cards.length >= 3) {
+      // Find longest consecutive
+      let longest = 1;
+      let bestStart = 0;
+      for (let i = 1; i < cards.length; i++) {
+        if (SEQ_RANK[cards[i-1].rank] === SEQ_RANK[cards[i].rank] + 1) {
+          longest++;
+          if (longest >= 3) {
+            const len = Math.min(longest, 5);
+            const pts = len === 5 ? 100 : len === 4 ? 50 : 20;
+            const seqCards = cards.slice(i - len + 1, i + 1);
+            melds.push({ type: 'seq', length: len, suit, points: pts, cards: seqCards, high: SEQ_RANK[seqCards[0].rank], isTrump: suit === trump });
+          }
+        } else {
+          longest = 1;
+        }
+      }
+    }
+  }
+
+  // Bell
+  const hasK = hand.some(c => c.rank === 'K' && c.suit === trump);
+  const hasQ = hand.some(c => c.rank === 'Q' && c.suit === trump);
+  if (hasK && hasQ) {
+    melds.push({ type: 'bell', points: 20, cards: hand.filter(c => (c.rank === 'K' || c.rank === 'Q') && c.suit === trump) });
+  }
+
+  return melds;
+}
+
+function bestMeldRank(meld) {
+  if (!meld) return -1;
+  if (meld.type === 'four') {
+    if (meld.rank === 'J') return 1000;
+    if (meld.rank === '9') return 900;
+    if (meld.rank === 'A') return 800;
+    if (meld.rank === '10') return 700;
+    if (meld.rank === 'K') return 600;
+    if (meld.rank === 'Q') return 500;
+  }
+  if (meld.type === 'seq') {
+    return 400 - (5 - meld.length) * 50 + meld.high + (meld.isTrump ? 10 : 0);
+  }
+  return 0;
+}
+
+function processMelds(room) {
+  const trump = room.game.trump;
+  const playerMelds = [[], [], [], []];
+  for (let s = 0; s < 4; s++) {
+    playerMelds[s] = detectMelds(room.game.hands[s], trump);
+  }
+  // For simplicity, take the highest ranking meld per player (Bell always added)
+  const teamBest = [null, null];
+  const teamMeldPoints = [0, 0];
+  for (let s = 0; s < 4; s++) {
+    const team = s % 2;
+    let best = null;
+    let bestRank = -1;
+    for (const m of playerMelds[s]) {
+      if (m.type === 'bell') {
+        teamMeldPoints[team] += 20;
+      } else {
+        const r = bestMeldRank(m);
+        if (r > bestRank) {
+          bestRank = r;
+          best = m;
+        }
+      }
+    }
+    if (best && (!teamBest[team] || bestMeldRank(best) > bestMeldRank(teamBest[team]))) {
+      teamBest[team] = best;
+    }
+  }
+  // Winning team scores its non-bell melds
+  let winningTeam = -1;
+  if (teamBest[0] && teamBest[1]) {
+    winningTeam = bestMeldRank(teamBest[0]) > bestMeldRank(teamBest[1]) ? 0 : 1;
+  } else if (teamBest[0]) winningTeam = 0;
+  else if (teamBest[1]) winningTeam = 1;
+
+  if (winningTeam >= 0) {
+    for (let s = 0; s < 4; s++) {
+      if (s % 2 === winningTeam) {
+        for (const m of playerMelds[s]) {
+          if (m.type !== 'bell') teamMeldPoints[winningTeam] += m.points;
+        }
+      }
+    }
+  }
+  room.game.meldPoints = teamMeldPoints;
+  room.game.melds = playerMelds;
+  room.game.winningMeldTeam = winningTeam;
 }
 
 io.on('connection', (socket) => {
@@ -128,14 +252,20 @@ io.on('connection', (socket) => {
     if (!room || !room.game || (room.game.phase !== 'bid' && room.game.phase !== 'bid2')) return;
     const player = room.players.find(p => p.id === socket.id);
     if (!player || player.seat !== room.game.current) return;
+    const hand = room.game.hands[player.seat];
 
     if (room.game.phase === 'bid') {
       if (action === 'accept') {
+        if (!hasTrump(hand, room.game.upcard.suit)) {
+          return socket.emit('error', 'You must hold at least one trump to accept.');
+        }
         room.game.trump = room.game.upcard.suit;
         room.game.trumpCaller = player.seat;
+        room.game.trumpMakerTeam = player.team;
         room.game.phase = 'play';
         room.game.current = (room.game.dealer + 1) % 4;
         room.game.upcardVisible = false;
+        processMelds(room);
         broadcastState(code);
         setTimeout(() => maybeAITurn(code), 1200);
       } else if (action === 'pass') {
@@ -153,10 +283,18 @@ io.on('connection', (socket) => {
       }
     } else if (room.game.phase === 'bid2') {
       if (action === 'name' && suit && SUITS.includes(suit)) {
+        if (suit === room.game.upcard.suit) {
+          return socket.emit('error', 'Must name a different suit from the turned-down card.');
+        }
+        if (!hasTrump(hand, suit)) {
+          return socket.emit('error', 'You must hold at least one of the named suit.');
+        }
         room.game.trump = suit;
         room.game.trumpCaller = player.seat;
+        room.game.trumpMakerTeam = player.team;
         room.game.phase = 'play';
         room.game.current = (room.game.dealer + 1) % 4;
+        processMelds(room);
         broadcastState(code);
         setTimeout(() => maybeAITurn(code), 1200);
       } else if (action === 'pass') {
@@ -218,6 +356,11 @@ function playCardForSeat(room, seat, card, code) {
     if (!room.game.captured) room.game.captured = [[], []];
     room.game.trick.forEach(t => room.game.captured[team].push(t.card));
 
+    // Show melds after first trick
+    if (room.game.tricksWon[0] + room.game.tricksWon[1] === 1) {
+      room.game.showMelds = true;
+    }
+
     broadcastState(code);
 
     setTimeout(() => {
@@ -257,13 +400,16 @@ function maybeAITurn(code) {
   if (room.game.phase === 'bid' || room.game.phase === 'bid2') {
     setTimeout(() => {
       if (!room.game) return;
+      const hand = room.game.hands[currentPlayer.seat];
       if (room.game.phase === 'bid') {
-        if (Math.random() > 0.55) {
+        if (hasTrump(hand, room.game.upcard.suit) && Math.random() > 0.55) {
           room.game.trump = room.game.upcard.suit;
           room.game.trumpCaller = currentPlayer.seat;
+          room.game.trumpMakerTeam = currentPlayer.team;
           room.game.phase = 'play';
           room.game.current = (room.game.dealer + 1) % 4;
           room.game.upcardVisible = false;
+          processMelds(room);
           broadcastState(code);
           setTimeout(() => maybeAITurn(code), 1200);
         } else {
@@ -280,12 +426,15 @@ function maybeAITurn(code) {
           }
         }
       } else if (room.game.phase === 'bid2') {
-        if (Math.random() > 0.6) {
-          const suit = SUITS[Math.floor(Math.random() * 4)];
+        const possible = SUITS.filter(s => s !== room.game.upcard.suit && hasTrump(hand, s));
+        if (possible.length > 0 && Math.random() > 0.6) {
+          const suit = possible[Math.floor(Math.random() * possible.length)];
           room.game.trump = suit;
           room.game.trumpCaller = currentPlayer.seat;
+          room.game.trumpMakerTeam = currentPlayer.team;
           room.game.phase = 'play';
           room.game.current = (room.game.dealer + 1) % 4;
+          processMelds(room);
           broadcastState(code);
           setTimeout(() => maybeAITurn(code), 1200);
         } else {
@@ -341,6 +490,7 @@ function startHand(room, code) {
     upcardVisible: true,
     trump: null,
     trumpCaller: null,
+    trumpMakerTeam: null,
     phase: 'bid',
     current: (dealer + 1) % 4,
     dealer,
@@ -350,7 +500,10 @@ function startHand(room, code) {
     winningCard: null,
     tricksWon: [0, 0],
     captured: [[], []],
-    bidMaker: null
+    meldPoints: [0, 0],
+    melds: [[], [], [], []],
+    showMelds: false,
+    winningMeldTeam: null
   };
   broadcastState(code);
   setTimeout(() => maybeAITurn(code), 1500);
@@ -384,8 +537,25 @@ function scoreHand(room) {
   const lastWinnerTeam = room.game.lastTrickWinner % 2;
   pts[lastWinnerTeam] += 10;
 
-  room.scores[0] += pts[0];
-  room.scores[1] += pts[1];
+  // Add meld points
+  pts[0] += room.game.meldPoints[0] || 0;
+  pts[1] += room.game.meldPoints[1] || 0;
+
+  const maker = room.game.trumpMakerTeam;
+  if (maker === 0 || maker === 1) {
+    const opp = 1 - maker;
+    if (pts[maker] > pts[opp]) {
+      room.scores[0] += pts[0];
+      room.scores[1] += pts[1];
+    } else {
+      // Set / hicked: makers score 0, opponents score their points
+      room.scores[opp] += pts[opp];
+      // makers score nothing
+    }
+  } else {
+    room.scores[0] += pts[0];
+    room.scores[1] += pts[1];
+  }
 }
 
 function broadcastState(code) {
@@ -413,7 +583,11 @@ function broadcastState(code) {
       handCounts: room.game?.hands.map(h => h.length) || [0,0,0,0],
       mySeat: p.seat,
       gameStarted: !!room.game,
-      gameOver: room.scores[0] >= 500 || room.scores[1] >= 500
+      gameOver: room.scores[0] >= 500 || room.scores[1] >= 500,
+      showMelds: !!room.game?.showMelds,
+      melds: room.game?.melds || [[], [], [], []],
+      meldPoints: room.game?.meldPoints || [0, 0],
+      winningMeldTeam: room.game?.winningMeldTeam
     };
     io.to(p.id).emit('gameState', state);
   });
