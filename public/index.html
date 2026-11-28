@@ -89,7 +89,13 @@ let roomCode = '';
 let players = [];
 
 const SUIT_ORDER = { '♠': 0, '♥': 1, '♦': 2, '♣': 3 };
-const RANK_ORDER = { 'A': 0, '10': 1, 'K': 2, 'Q': 3, 'J': 4, '9': 5 };
+const TRUMP_RANK = { 'J': 5, '9': 4, 'A': 3, '10': 2, 'K': 1, 'Q': 0 };
+const NON_TRUMP_RANK = { 'A': 5, '10': 4, 'K': 3, 'Q': 2, 'J': 1, '9': 0 };
+
+function getSortRank(card, trump) {
+  if (card.suit === trump) return TRUMP_RANK[card.rank] ?? 0;
+  return NON_TRUMP_RANK[card.rank] ?? 0;
+}
 
 function createRoom() {
   const name = document.getElementById('name').value || 'Player';
@@ -126,7 +132,8 @@ function sortHand(hand, trump) {
     const bTrump = b.suit === trump ? 0 : 1;
     if (aTrump !== bTrump) return aTrump - bTrump;
     if (a.suit !== b.suit) return (SUIT_ORDER[a.suit] || 9) - (SUIT_ORDER[b.suit] || 9);
-    return (RANK_ORDER[a.rank] || 9) - (RANK_ORDER[b.rank] || 9);
+    // Higher rank first within the suit
+    return getSortRank(b, trump) - getSortRank(a, trump);
   });
 }
 
@@ -203,21 +210,17 @@ socket.on('gameState', (state) => {
     upcardDiv.innerHTML = '';
   }
 
-  // Sort and display your hand (trump leftmost)
   const sortedHand = sortHand(state.hand || [], state.trump);
   document.getElementById('south-hand').innerHTML = sortedHand.map(c => cardHTML(c, state.phase === 'play' && state.current === mySeat)).join('');
 
-  // Other hands - overlapped backs
   const counts = state.handCounts || [0,0,0,0];
   ['north','west','east'].forEach(pos => {
     const seat = (mySeat + (pos === 'north' ? 2 : pos === 'west' ? 1 : 3)) % 4;
     document.getElementById(pos + '-hand').innerHTML = overlappedCards(counts[seat] || 0);
   });
 
-  // Clear previous trick cards
   ['north','west','east','south'].forEach(p => document.getElementById('trick-' + p).innerHTML = '');
 
-  // Place trick cards, highlight winner if showing
   const winningKey = state.winningCard ? `${state.winningCard.rank}${state.winningCard.suit}` : null;
   (state.trick || []).forEach(t => {
     const relative = (t.seat - mySeat + 4) % 4;
@@ -226,7 +229,6 @@ socket.on('gameState', (state) => {
     document.getElementById('trick-' + pos).innerHTML = cardHTML(t.card, false, false, isWinner);
   });
 
-  // Last trick winner
   const lastEl = document.getElementById('last-trick');
   if (state.lastTrickWinner !== null && state.lastTrickWinner !== undefined) {
     const winner = players.find(p => p.seat === state.lastTrickWinner);
