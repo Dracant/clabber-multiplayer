@@ -17,11 +17,13 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 #north { grid-area: north; } #west { grid-area: west; } #east { grid-area: east; } #south { grid-area: south; background: rgba(0,50,0,0.6); }
 #center { grid-area: center; background: rgba(0,0,0,0.3); border-radius: 6px; min-height: 160px; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; }
 .hand { display: flex; justify-content: center; flex-wrap: nowrap; gap: 2px; margin-top: 3px; overflow-x: auto; }
-.card { width: 42px; height: 58px; background: white; color: black; border: 1px solid #333; border-radius: 4px; display: flex; flex-direction: column; justify-content: space-between; padding: 2px; font-weight: bold; font-size: 11px; cursor: pointer; flex-shrink: 0; }
+.card { width: 44px; height: 62px; background: white; color: black; border: 1px solid #333; border-radius: 4px; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 1px; font-weight: bold; cursor: pointer; flex-shrink: 0; line-height: 1; }
+.card .rank { font-size: 16px; }
+.card .suit { font-size: 18px; margin-top: 1px; }
 .card.red { color: #c00; }
-.card.back { background: linear-gradient(45deg, #1a4, #28a); color: white; justify-content: center; font-size: 10px; }
+.card.back { background: linear-gradient(45deg, #1a4, #28a); color: white; justify-content: center; font-size: 11px; }
 .card.winner { box-shadow: 0 0 0 3px #0f0; transform: scale(1.08); }
-.overlapped { position: relative; height: 58px; }
+.overlapped { position: relative; height: 62px; }
 .overlapped .card { position: absolute; }
 #message { margin: 6px; padding: 6px; background: rgba(0,0,0,0.6); border-radius: 5px; min-height: 30px; font-size: 13px; }
 #scores { font-size: 1em; margin: 4px; }
@@ -39,7 +41,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 </head>
 <body>
 <h1>Clabber Multiplayer</h1>
-<div class="version">v1.1</div>
+<div class="version">v1.2</div>
 <div id="lobby" class="lobby">
   <h2>Join or Create</h2>
   <input id="name" placeholder="Your name" maxlength="20"><br>
@@ -124,7 +126,7 @@ function cardHTML(card, clickable = false, back = false, isWinner = false) {
   const red = (card.suit === '♥' || card.suit === '♦') ? 'red' : '';
   const winnerClass = isWinner ? ' winner' : '';
   const onclick = clickable ? `onclick='playCard(${JSON.stringify(card)})'` : '';
-  return `<div class="card ${red}${winnerClass}" ${onclick}>${card.rank}<br>${card.suit}</div>`;
+  return `<div class="card ${red}${winnerClass}" ${onclick}><div class="rank">${card.rank}</div><div class="suit">${card.suit}</div></div>`;
 }
 
 function sortHand(hand, trump) {
@@ -243,8 +245,12 @@ socket.on('gameState', (state) => {
     lastEl.innerHTML = '';
   }
 
-  if (state.phase === 'bid') document.getElementById('message').innerHTML = 'Bidding on the upcard suit. Accept as trump or pass.';
-  else if (state.phase === 'play') {
+  if (state.gameOver) {
+    const winner = state.scores[0] >= 500 ? 'Us' : 'Them';
+    document.getElementById('message').innerHTML = `<strong>${winner} win the game! (${state.scores[0]} - ${state.scores[1]})</strong>`;
+  } else if (state.phase === 'bid') {
+    document.getElementById('message').innerHTML = 'Bidding on the upcard suit. Accept as trump or pass.';
+  } else if (state.phase === 'play') {
     if (state.showWinning) document.getElementById('message').innerHTML = 'Winning card highlighted.';
     else document.getElementById('message').innerHTML = state.current === mySeat ? 'Your turn to play a card.' : 'Waiting for other player...';
   }
