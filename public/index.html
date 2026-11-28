@@ -22,6 +22,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 #scores { font-size: 1.1em; margin: 10px; }
 #room-code { font-size: 1.4em; margin: 10px; background: rgba(0,0,0,0.6); padding: 8px; border-radius: 5px; display: inline-block; }
 #upcard { margin: 8px; min-height: 100px; }
+.dealer-tag { color: #ff0; font-size: 0.85em; }
 </style>
 </head>
 <body>
@@ -99,14 +100,16 @@ function cardHTML(card, clickable = false, back = false) {
   return `<div class="card ${red}" ${onclick}>${card.rank}<br>${card.suit}</div>`;
 }
 
-function updatePlayerNames(playersList, mySeat) {
+function updatePlayerNames(playersList, mySeat, dealer) {
   const positions = ['south', 'west', 'north', 'east'];
   positions.forEach((pos, offset) => {
     const seat = (mySeat + offset) % 4;
     const player = playersList.find(p => p.seat === seat);
     const nameEl = document.getElementById(pos + '-name');
     if (nameEl) {
-      nameEl.textContent = player ? player.name : (pos === 'south' ? 'You' : pos.charAt(0).toUpperCase() + pos.slice(1));
+      let label = player ? player.name : (pos === 'south' ? 'You' : pos.charAt(0).toUpperCase() + pos.slice(1));
+      if (dealer === seat) label += ' <span class="dealer-tag">(Dealer)</span>';
+      nameEl.innerHTML = label;
     }
   });
 }
@@ -125,7 +128,7 @@ function enterGame(code, playersList) {
   } else {
     document.getElementById('message').innerHTML = 'Waiting for more players... Share the room code or add computer players.';
   }
-  updatePlayerNames(playersList, 0);
+  updatePlayerNames(playersList, 0, -1);
 }
 
 socket.on('roomCreated', (data) => {
@@ -139,17 +142,20 @@ socket.on('playerJoined', (data) => {
 socket.on('gameState', (state) => {
   mySeat = state.mySeat;
   players = state.players || players;
-  updatePlayerNames(players, mySeat);
+  updatePlayerNames(players, mySeat, state.dealer);
+
+  // Hide Start button once game has started
+  if (state.gameStarted || state.phase) {
+    document.getElementById('startBtn').style.display = 'none';
+    document.getElementById('addAIBtn').style.display = 'none';
+  }
 
   document.getElementById('scores').innerHTML = `Us: ${state.scores[0]} | Them: ${state.scores[1]}`;
   document.getElementById('trump').innerHTML = state.trump ? `Trump: ${state.trump}` : '';
 
-  // Force upcard display whenever it exists during bid
   const upcardDiv = document.getElementById('upcard');
-  if (state.upcard) {
-    upcardDiv.innerHTML = '<div style="margin-bottom:4px; font-weight:bold;">Upcard:</div>' + cardHTML(state.upcard);
-  } else if (state.phase === 'bid') {
-    upcardDiv.innerHTML = '<div>Waiting for upcard...</div>';
+  if (state.phase === 'bid' && state.upcard) {
+    upcardDiv.innerHTML = '<div style="margin-bottom:4px; font-weight:bold;">Upcard (for bidding):</div>' + cardHTML(state.upcard);
   } else {
     upcardDiv.innerHTML = '';
   }
