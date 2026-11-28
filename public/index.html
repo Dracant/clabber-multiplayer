@@ -34,6 +34,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 #trump-display { font-size: 1.1em; font-weight: bold; color: #ff0; margin: 2px; }
 #last-trick { font-size: 0.9em; margin: 2px; color: #ccc; }
 #melds { font-size: 0.85em; margin: 4px; background: rgba(0,0,0,0.5); padding: 4px; border-radius: 4px; min-height: 20px; }
+#summary { font-size: 0.9em; margin: 6px; background: rgba(0,0,0,0.6); padding: 6px; border-radius: 5px; text-align: left; display: none; }
 .trick-pos { position: absolute; }
 .trick-north { top: 5px; left: 50%; transform: translateX(-50%); }
 .trick-south { bottom: 5px; left: 50%; transform: translateX(-50%); }
@@ -45,7 +46,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 </head>
 <body>
 <h1>Clabber Multiplayer</h1>
-<div class="version">v1.5</div>
+<div class="version">v1.6</div>
 <div id="lobby" class="lobby">
   <h2>Join or Create</h2>
   <input id="name" placeholder="Your name" maxlength="20"><br>
@@ -68,6 +69,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
   <div id="scores">Us: 0 | Them: 0</div>
   <div id="last-trick"></div>
   <div id="melds"></div>
+  <div id="summary"></div>
   <div id="board">
     <div id="north" class="player"><strong id="north-name">Partner</strong><div class="hand overlapped" id="north-hand"></div></div>
     <div id="west" class="player"><strong id="west-name">West</strong><div class="hand overlapped" id="west-hand"></div></div>
@@ -87,6 +89,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
     <button id="startBtn" onclick="startGame()" style="display:none;">Start Game</button>
     <button id="acceptBtn" onclick="acceptBid()">Accept Trump</button>
     <button id="passBtn" onclick="passBid()">Pass</button>
+    <button id="newGameBtn" onclick="newGame()" style="display:none; background:#c60;">New Game</button>
     <div id="suit-buttons" style="display:none;">
       Name trump: 
       <button onclick="nameSuit('\u2660')">\u2660</button>
@@ -129,6 +132,7 @@ function addAI() { socket.emit('addAI'); }
 function acceptBid() { socket.emit('bid', { action: 'accept' }); }
 function passBid() { socket.emit('bid', { action: 'pass' }); }
 function nameSuit(suit) { socket.emit('bid', { action: 'name', suit }); }
+function newGame() { socket.emit('newGame'); }
 
 function playCard(card) {
   socket.emit('playCard', { card });
@@ -203,6 +207,23 @@ function formatMelds(melds, playersList, mySeat) {
   return html;
 }
 
+function formatSummary(summary) {
+  if (!summary) return '';
+  const t0 = summary.tricks[0], t1 = summary.tricks[1];
+  const c0 = summary.cardPoints[0], c1 = summary.cardPoints[1];
+  const l0 = summary.lastTrick[0], l1 = summary.lastTrick[1];
+  const m0 = summary.meld[0], m1 = summary.meld[1];
+  const tot0 = summary.total[0], tot1 = summary.total[1];
+  let html = '<strong>Round Summary</strong><br>';
+  html += `Tricks: Us ${t0} | Them ${t1}<br>`;
+  html += `Card points: Us ${c0} | Them ${c1}<br>`;
+  html += `Last trick: Us ${l0} | Them ${l1}<br>`;
+  html += `Meld: Us ${m0} | Them ${m1}<br>`;
+  html += `<strong>Total: Us ${tot0} | Them ${tot1}</strong>`;
+  if (summary.set) html += '<br><em>Trump makers were set (scored 0).</em>';
+  return html;
+}
+
 function enterGame(code, playersList) {
   roomCode = code;
   players = playersList;
@@ -218,6 +239,8 @@ function enterGame(code, playersList) {
     document.getElementById('message').innerHTML = 'Waiting for more players... Share the room code or add computer players.';
   }
   updatePlayerNames(playersList, 0, -1, -1);
+  document.getElementById('summary').style.display = 'none';
+  document.getElementById('newGameBtn').style.display = 'none';
 }
 
 socket.on('roomCreated', (data) => {
@@ -258,6 +281,7 @@ socket.on('gameState', (state) => {
   document.getElementById('acceptBtn').style.display = (state.phase === 'bid' && isMyTurn) ? 'inline-block' : 'none';
   document.getElementById('passBtn').style.display = (isBid && isMyTurn) ? 'inline-block' : 'none';
   document.getElementById('suit-buttons').style.display = (state.phase === 'bid2' && isMyTurn) ? 'block' : 'none';
+  document.getElementById('newGameBtn').style.display = state.gameOver ? 'inline-block' : 'none';
 
   const legalSet = new Set(state.legalCards || []);
   const sortedHand = sortHand(state.hand || [], state.trump);
@@ -298,6 +322,14 @@ socket.on('gameState', (state) => {
     meldsEl.innerHTML = formatMelds(state.melds, players, mySeat) || 'No melds';
   } else {
     meldsEl.innerHTML = '';
+  }
+
+  const summaryEl = document.getElementById('summary');
+  if (state.showSummary && state.roundSummary) {
+    summaryEl.innerHTML = formatSummary(state.roundSummary);
+    summaryEl.style.display = 'block';
+  } else {
+    summaryEl.style.display = 'none';
   }
 
   if (state.gameOver) {
