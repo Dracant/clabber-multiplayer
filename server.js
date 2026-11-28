@@ -10,6 +10,7 @@ const io = new Server(server);
 app.use(express.static(path.join(__dirname, 'public')));
 
 const rooms = {};
+let aiCounter = 0;
 
 const SUITS = ['♠', '♥', '♦', '♣'];
 const RANKS = ['9', '10', 'J', 'Q', 'K', 'A'];
@@ -43,6 +44,10 @@ function cardKey(card) {
   return `${card.rank}${card.suit}`;
 }
 
+function isAI(player) {
+  return player && player.id.startsWith('ai-');
+}
+
 io.on('connection', (socket) => {
   socket.on('createRoom', ({ name }) => {
     const roomCode = Math.random().toString(36).substring(2, 6).toUpperCase();
@@ -70,6 +75,23 @@ io.on('connection', (socket) => {
     io.to(roomCode).emit('playerJoined', { players: room.players, roomCode });
   });
 
+  socket.on('addAI', () => {
+    const code = socket.roomCode;
+    const room = rooms[code];
+    if (!room || room.players.length >= 4) return;
+    const seat = room.players.length;
+    const team = seat % 2;
+    aiCounter++;
+    room.players.push({
+      id: 'ai-' + aiCounter,
+      name: 'Computer ' + aiCounter,
+      team,
+      seat,
+      isAI: true
+    });
+    io.to(code).emit('playerJoined', { players: room.players, roomCode: code });
+  });
+
   socket.on('startGame', () => {
     const code = socket.roomCode;
     const room = rooms[code];
@@ -86,6 +108,7 @@ io.on('connection', (socket) => {
       room.game.phase = 'play';
       room.game.current = (room.game.dealer + 1) % 4;
       broadcastState(code);
+      setTimeout(() => maybeAITurn(code), 800);
     }
   });
 
@@ -96,25 +119,7 @@ io.on('connection', (socket) => {
     const player = room.players.find(p => p.id === socket.id);
     if (!player || player.seat !== room.game.current) return;
 
-    const hand = room.game.hands[player.seat];
-    const idx = hand.findIndex(c => cardKey(c) === cardKey(card));
-    if (idx === -1) return;
-
-    hand.splice(idx, 1);
-    room.game.trick.push({ seat: player.seat, card });
-
-    if (room.game.trick.length === 4) {
-      const winner = resolveTrick(room.game);
-      room.game.current = winner;
-      room.game.trick = [];
-      if (room.game.hands[0].length === 0) {
-        scoreHand(room);
-        setTimeout(() => startHand(room, code), 3000);
-      }
-    } else {
-      room.game.current = (room.game.current + 1) % 4;
-    }
-    broadcastState(code);
+    playCardForSeat(room, player.seat, card, code);
   });
 
   socket.on('disconnect', () => {
@@ -126,6 +131,57 @@ io.on('connection', (socket) => {
     else io.to(code).emit('playerLeft', { players: room.players });
   });
 });
+
+function playCardForSeat(room, seat, card, code) {
+  const hand = room.game.hands[seat];
+  const idx = hand.findIndex(c => cardKey(c) === cardKey(card));
+  if (idx === -1) return;
+  hand.splice(idx, 1);
+  room.game.trick.push({ seat, card });
+
+  if (room.game.trick.length === 4) {
+    const winner = resolveTrick(room.game);
+    room.game.current = winner;
+    room.game.trick = [];
+    if (room.game.hands[0].length === 0) {
+      scoreHand(room);
+      broadcastState(code);
+      setTimeout(() => startHand(room, code), 3000);
+      return;
+    }
+  } else {
+    room.game.current = (room.game.current + 1) % 4;
+  }
+  broadcastState(code);
+  setTimeout(() => maybeAITurn(code), 800);
+}
+
+function maybeAITurn(code) {
+  const room = rooms[code];
+  if (!room || !room.game) return;
+  const currentPlayer = room.players.find(p => p.seat === room.game.current);
+  if (!currentPlayer || !currentPlayer.isAI) return;
+
+  if (room.game.phase === 'bid') {
+    // AI accepts trump roughly half the time
+    if (Math.random() > 0.5) {
+      room.game.trump = room.game.upcard.suit;
+      room.game.phase = 'play';
+      room.game.current = (room.game.dealer + 1) % 4;
+      broadcastState(code);
+      setTimeout(() => maybeAITurn(code), 800);
+    }
+    return;
+  }
+
+  if (room.game.phase === 'play') {
+    const hand = room.game.hands[currentPlayer.seat];
+    if (hand.length === 0) return;
+    // Simple AI: play a random legal-ish card (just random for now)
+    const card = hand[Math.floor(Math.random() * hand.length)];
+    playCardForSeat(room, currentPlayer.seat, card, code);
+  }
+}
 
 function startHand(room, code) {
   const deck = shuffle(createDeck());
@@ -145,6 +201,7 @@ function startHand(room, code) {
     bidMaker: null
   };
   broadcastState(code);
+  setTimeout(() => maybeAITurn(code), 1000);
 }
 
 function resolveTrick(game) {
@@ -172,8 +229,9 @@ function broadcastState(code) {
   const room = rooms[code];
   if (!room) return;
   room.players.forEach(p => {
+    if (p.isAI) return; // don't send to AI
     const state = {
-      players: room.players.map(pl => ({ name: pl.name, seat: pl.seat, team: pl.team })),
+      players: room.players.map(pl => ({ name: pl.name, seat: pl.seat, team: pl.team, isAI: !!pl.isAI })),
       scores: room.scores,
       phase: room.game?.phase || 'lobby',
       current: room.game?.current,
