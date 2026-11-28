@@ -20,6 +20,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 .card.back { background: linear-gradient(45deg, #1a4, #28a); color: white; justify-content: center; }
 #message { margin: 10px; padding: 10px; background: rgba(0,0,0,0.6); border-radius: 5px; min-height: 40px; }
 #scores { font-size: 1.1em; margin: 10px; }
+#room-code { font-size: 1.4em; margin: 10px; background: rgba(0,0,0,0.6); padding: 8px; border-radius: 5px; display: inline-block; }
 </style>
 </head>
 <body>
@@ -34,6 +35,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 </div>
 
 <div id="game" style="display:none;">
+  <div id="room-code">Room Code: ----</div>
   <div id="scores">Us: 0 | Them: 0</div>
   <div id="board">
     <div id="north" class="player"><strong>Partner</strong><div class="hand" id="north-hand"></div></div>
@@ -88,12 +90,13 @@ function enterGame(code, players) {
   roomCode = code;
   document.getElementById('lobby').style.display = 'none';
   document.getElementById('game').style.display = 'block';
-  document.getElementById('status').innerHTML = `Room: <strong>${code}</strong><br>Players (${players.length}/4): ${players.map(p => p.name).join(', ')}`;
+  document.getElementById('room-code').innerHTML = `Room Code: <strong>${code}</strong>`;
+  document.getElementById('status').innerHTML = `Players (${players.length}/4): ${players.map(p => p.name).join(', ')}`;
   if (players.length === 4) {
     document.getElementById('startBtn').style.display = 'inline-block';
     document.getElementById('message').innerHTML = 'All players joined! Anyone can click Start Game.';
   } else {
-    document.getElementById('message').innerHTML = 'Waiting for more players...';
+    document.getElementById('message').innerHTML = 'Waiting for more players... Share the room code above.';
   }
 }
 
@@ -120,7 +123,11 @@ socket.on('gameState', (state) => {
 
   if (state.phase === 'bid') document.getElementById('message').innerHTML = 'Bidding... Accept the upcard suit as trump or pass.';
   else if (state.phase === 'play') document.getElementById('message').innerHTML = state.current === mySeat ? 'Your turn to play a card.' : 'Waiting for other player...';
-  else document.getElementById('message').innerHTML = 'Game in progress';
+  else if (document.getElementById('message').innerHTML.includes('Waiting')) {
+    // keep waiting message
+  } else {
+    document.getElementById('message').innerHTML = 'Game in progress';
+  }
 });
 
 socket.on('error', (msg) => alert(msg));
