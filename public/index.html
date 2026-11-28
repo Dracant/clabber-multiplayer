@@ -46,7 +46,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 </head>
 <body>
 <h1>Clabber Multiplayer</h1>
-<div class="version">v1.13</div>
+<div class="version">v1.14</div>
 <div id="lobby" class="lobby">
   <h2>Join or Create</h2>
   <input id="name" placeholder="Your name" maxlength="20"><br>
@@ -319,10 +319,11 @@ socket.on('gameState', (state) => {
   document.getElementById('newGameBtn').style.display = state.gameOver ? 'inline-block' : 'none';
 
   const legalSet = new Set(state.legalCards || []);
+  const isLead = !state.trick || state.trick.length === 0;
   const sortedHand = sortHand(state.hand || [], state.trump);
   document.getElementById('south-hand').innerHTML = sortedHand.map(c => {
     const key = c.rank + c.suit;
-    const isLegal = legalSet.has(key);
+    const isLegal = isLead || legalSet.has(key);
     const canPlay = state.phase === 'play' && isMyTurn && isLegal;
     const isIllegal = state.phase === 'play' && isMyTurn && !isLegal;
     return cardHTML(c, canPlay, false, false, isIllegal);
