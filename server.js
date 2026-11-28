@@ -44,10 +44,6 @@ function cardKey(card) {
   return `${card.rank}${card.suit}`;
 }
 
-function isAI(player) {
-  return player && player.id.startsWith('ai-');
-}
-
 io.on('connection', (socket) => {
   socket.on('createRoom', ({ name }) => {
     const roomCode = Math.random().toString(36).substring(2, 6).toUpperCase();
@@ -61,15 +57,18 @@ io.on('connection', (socket) => {
     socket.emit('roomCreated', { roomCode, players: rooms[roomCode].players });
   });
 
-  socket.on('joinRoom', ({ roomCode, name }) => {
+  socket.on('joinRoom', ({ roomCode, name, seat }) => {
     roomCode = (roomCode || '').toUpperCase().trim();
     const room = rooms[roomCode];
     if (!room) return socket.emit('error', 'Room not found. Check the code and try again.');
     if (room.players.length >= 4) return socket.emit('error', 'Room is full.');
 
-    const seat = room.players.length;
-    const team = seat % 2;
-    room.players.push({ id: socket.id, name: name || 'Player', team, seat });
+    let chosenSeat = typeof seat === 'number' ? seat : room.players.length;
+    if (room.players.some(p => p.seat === chosenSeat)) {
+      chosenSeat = [0,1,2,3].find(s => !room.players.some(p => p.seat === s)) || room.players.length;
+    }
+    const team = chosenSeat % 2;
+    room.players.push({ id: socket.id, name: name || 'Player', team, seat: chosenSeat });
     socket.join(roomCode);
     socket.roomCode = roomCode;
     io.to(roomCode).emit('playerJoined', { players: room.players, roomCode });
@@ -79,7 +78,8 @@ io.on('connection', (socket) => {
     const code = socket.roomCode;
     const room = rooms[code];
     if (!room || room.players.length >= 4) return;
-    const seat = room.players.length;
+    const seat = [0,1,2,3].find(s => !room.players.some(p => p.seat === s));
+    if (seat === undefined) return;
     const team = seat % 2;
     aiCounter++;
     room.players.push({
@@ -163,7 +163,6 @@ function maybeAITurn(code) {
   if (!currentPlayer || !currentPlayer.isAI) return;
 
   if (room.game.phase === 'bid') {
-    // AI accepts trump roughly half the time
     if (Math.random() > 0.5) {
       room.game.trump = room.game.upcard.suit;
       room.game.phase = 'play';
@@ -177,7 +176,6 @@ function maybeAITurn(code) {
   if (room.game.phase === 'play') {
     const hand = room.game.hands[currentPlayer.seat];
     if (hand.length === 0) return;
-    // Simple AI: play a random legal-ish card (just random for now)
     const card = hand[Math.floor(Math.random() * hand.length)];
     playCardForSeat(room, currentPlayer.seat, card, code);
   }
@@ -229,14 +227,14 @@ function broadcastState(code) {
   const room = rooms[code];
   if (!room) return;
   room.players.forEach(p => {
-    if (p.isAI) return; // don't send to AI
+    if (p.isAI) return;
     const state = {
       players: room.players.map(pl => ({ name: pl.name, seat: pl.seat, team: pl.team, isAI: !!pl.isAI })),
       scores: room.scores,
       phase: room.game?.phase || 'lobby',
       current: room.game?.current,
       trump: room.game?.trump,
-      upcard: room.game?.upcard,
+      upcard: room.game?.upcard || null,
       trick: room.game?.trick || [],
       hand: room.game?.hands[p.seat] || [],
       mySeat: p.seat
