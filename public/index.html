@@ -8,7 +8,7 @@
 body { font-family: Arial, sans-serif; background: #0a5c0a; color: white; margin: 0; padding: 10px; text-align: center; }
 h1 { margin: 5px 0; }
 .lobby { background: rgba(0,0,0,0.5); padding: 20px; border-radius: 10px; max-width: 400px; margin: 40px auto; }
-input, button { padding: 10px; margin: 5px; font-size: 16px; }
+input, button, select { padding: 10px; margin: 5px; font-size: 16px; }
 button { background: #28a; color: white; border: none; border-radius: 5px; cursor: pointer; }
 #board { display: grid; grid-template-areas: "north north north" "west center east" "south south south"; grid-template-columns: 1fr 2fr 1fr; gap: 10px; max-width: 900px; margin: 20px auto; }
 .player { background: rgba(0,0,0,0.4); padding: 10px; border-radius: 8px; min-height: 100px; }
@@ -21,7 +21,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 #message { margin: 10px; padding: 10px; background: rgba(0,0,0,0.6); border-radius: 5px; min-height: 40px; }
 #scores { font-size: 1.1em; margin: 10px; }
 #room-code { font-size: 1.4em; margin: 10px; background: rgba(0,0,0,0.6); padding: 8px; border-radius: 5px; display: inline-block; }
-#upcard { margin: 5px; font-size: 1.1em; }
+#upcard { margin: 8px; min-height: 90px; }
 </style>
 </head>
 <body>
@@ -31,6 +31,13 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
   <input id="name" placeholder="Your name" maxlength="20"><br>
   <button onclick="createRoom()">Create Room</button><br>
   <input id="code" placeholder="Room code" maxlength="6" style="text-transform:uppercase;"><br>
+  <select id="seat">
+    <option value="">Auto seat</option>
+    <option value="0">South (You)</option>
+    <option value="1">West</option>
+    <option value="2">North (Partner)</option>
+    <option value="3">East</option>
+  </select><br>
   <button onclick="joinRoom()">Join Room</button>
   <div id="status" style="margin-top:15px;"></div>
 </div>
@@ -72,7 +79,9 @@ function createRoom() {
 function joinRoom() {
   const name = document.getElementById('name').value || 'Player';
   const code = document.getElementById('code').value.toUpperCase().trim();
-  socket.emit('joinRoom', { roomCode: code, name });
+  const seatVal = document.getElementById('seat').value;
+  const seat = seatVal === '' ? undefined : parseInt(seatVal);
+  socket.emit('joinRoom', { roomCode: code, name, seat });
 }
 function startGame() { socket.emit('startGame'); }
 function addAI() { socket.emit('addAI'); }
@@ -134,10 +143,15 @@ socket.on('gameState', (state) => {
 
   document.getElementById('scores').innerHTML = `Us: ${state.scores[0]} | Them: ${state.scores[1]}`;
   document.getElementById('trump').innerHTML = state.trump ? `Trump: ${state.trump}` : '';
-  if (state.upcard && state.phase === 'bid') {
-    document.getElementById('upcard').innerHTML = `<div>Upcard for bidding:</div>${cardHTML(state.upcard)}`;
+
+  // Always show upcard during bid phase
+  const upcardDiv = document.getElementById('upcard');
+  if (state.phase === 'bid' && state.upcard) {
+    upcardDiv.innerHTML = '<div style="margin-bottom:4px;">Upcard (bid on this suit):</div>' + cardHTML(state.upcard);
+  } else if (state.phase === 'bid') {
+    upcardDiv.innerHTML = '<div>Waiting for upcard...</div>';
   } else {
-    document.getElementById('upcard').innerHTML = '';
+    upcardDiv.innerHTML = '';
   }
 
   document.getElementById('south-hand').innerHTML = (state.hand || []).map(c => cardHTML(c, state.phase === 'play' && state.current === mySeat)).join('');
