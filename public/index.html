@@ -46,7 +46,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 </head>
 <body>
 <h1>Clabber Multiplayer</h1>
-<div class="version">v1.10</div>
+<div class="version">v1.11</div>
 <div id="lobby" class="lobby">
   <h2>Join or Create</h2>
   <input id="name" placeholder="Your name" maxlength="20"><br>
@@ -102,6 +102,8 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
     <button id="acceptBtn" onclick="acceptBid()">Accept Trump</button>
     <button id="passBtn" onclick="passBid()">Pass</button>
     <button id="newGameBtn" onclick="newGame()" style="display:none; background:#c60;">New Game</button>
+    <button id="showMeldBtn" onclick="showMeld()" style="display:none; background:#6a0;">Show My Meld</button>
+    <button id="ackMeldBtn" onclick="ackMeld()" style="display:none; background:#28a;">OK (Melds)</button>
     <div id="suit-buttons" style="display:none;">
       Name trump: 
       <button onclick="nameSuit('\u2660')">\u2660</button>
@@ -129,11 +131,13 @@ function getSortRank(card, trump) {
 }
 
 function createRoom() {
-  const name = document.getElementById('name').value || 'Player';
+  const name = document.getElementById('name').value.trim();
+  if (!name) { alert('Please enter your name first.'); return; }
   socket.emit('createRoom', { name });
 }
 function joinRoom() {
-  const name = document.getElementById('name').value || 'Player';
+  const name = document.getElementById('name').value.trim();
+  if (!name) { alert('Please enter your name first.'); return; }
   const code = document.getElementById('code').value.toUpperCase().trim();
   const seatVal = document.getElementById('seat').value;
   const seat = seatVal === '' ? undefined : parseInt(seatVal);
@@ -157,6 +161,8 @@ function changeSeat() {
   const seat = parseInt(document.getElementById('newSeat').value);
   socket.emit('changeSeat', { seat });
 }
+function showMeld() { socket.emit('showMeld'); }
+function ackMeld() { socket.emit('ackMeld'); document.getElementById('ackMeldBtn').style.display = 'none'; }
 
 function playCard(card) {
   socket.emit('playCard', { card });
@@ -329,7 +335,6 @@ socket.on('gameState', (state) => {
 
   ['north','west','east','south'].forEach(p => document.getElementById('trick-' + p).innerHTML = '');
 
-  // Place upcard in dealer's position during bidding
   if (state.phase === 'bid' && state.upcard && state.dealer !== undefined && state.dealer !== null) {
     const relative = (state.dealer - mySeat + 4) % 4;
     const pos = ['south','west','north','east'][relative];
@@ -353,11 +358,26 @@ socket.on('gameState', (state) => {
   }
 
   const meldsEl = document.getElementById('melds');
-  if (state.showMelds && state.melds) {
+  if (state.shownMelds && state.shownMelds.some(m => m && m.length)) {
+    let html = '<strong>Shown Melds</strong><br>';
+    state.shownMelds.forEach((pm, seat) => {
+      if (!pm || !pm.length) return;
+      const player = players.find(p => p.seat === seat);
+      const name = player ? player.name : 'Seat ' + seat;
+      pm.forEach(m => {
+        const rem = (m.remaining || m.cards || []).map(c => c.rank + c.suit).join(' ');
+        html += `${name}: ${m.type} (${m.points}) remaining: ${rem}<br>`;
+      });
+    });
+    meldsEl.innerHTML = html;
+  } else if (state.showMelds && state.melds) {
     meldsEl.innerHTML = formatMelds(state.melds, players, mySeat) || 'No melds';
   } else {
     meldsEl.innerHTML = '';
   }
+
+  document.getElementById('showMeldBtn').style.display = (state.canShowMeld && !state.iShowedMeld) ? 'inline-block' : 'none';
+  document.getElementById('ackMeldBtn').style.display = (state.waitingForMeldAck && !state.iAckedMeld) ? 'inline-block' : 'none';
 
   const summaryEl = document.getElementById('summary');
   const okBtn = document.getElementById('okSummaryBtn');
