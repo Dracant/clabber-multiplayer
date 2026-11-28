@@ -186,14 +186,22 @@ function maybeAITurn(code) {
 function startHand(room, code) {
   const deck = shuffle(createDeck());
   const hands = [[], [], [], []];
-  // Deal 5 cards to each player first (20 cards), then one more round leaving the last card as upcard
-  for (let i = 0; i < 5; i++) {
-    for (let p = 0; p < 4; p++) hands[p].push(deck.pop());
+  // Deal 6 cards to each player. The very last card dealt is the upcard.
+  for (let i = 0; i < 6; i++) {
+    for (let p = 0; p < 4; p++) {
+      const card = deck.pop();
+      if (i === 5 && p === 3) {
+        // Last card of the deal is the upcard (dealer's 6th card)
+        room._pendingUpcard = card;
+      } else {
+        hands[p].push(card);
+      }
+    }
   }
-  // Deal the 6th card to each, but the very last card of the deck is the upcard
-  for (let p = 0; p < 3; p++) hands[p].push(deck.pop());
-  const upcard = deck.pop(); // last card is the upcard
-  hands[3].push(deck.length ? deck.pop() : upcard); // safety
+  const upcard = room._pendingUpcard;
+  delete room._pendingUpcard;
+  // Give the dealer their 6th card as a copy so they still have 6 cards (upcard is also shown)
+  hands[3].push(upcard);
 
   room.game = {
     hands,
