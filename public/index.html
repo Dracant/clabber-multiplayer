@@ -21,7 +21,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 #message { margin: 10px; padding: 10px; background: rgba(0,0,0,0.6); border-radius: 5px; min-height: 40px; }
 #scores { font-size: 1.1em; margin: 10px; }
 #room-code { font-size: 1.4em; margin: 10px; background: rgba(0,0,0,0.6); padding: 8px; border-radius: 5px; display: inline-block; }
-#upcard { margin: 8px; min-height: 90px; }
+#upcard { margin: 8px; min-height: 100px; }
 </style>
 </head>
 <body>
@@ -144,10 +144,10 @@ socket.on('gameState', (state) => {
   document.getElementById('scores').innerHTML = `Us: ${state.scores[0]} | Them: ${state.scores[1]}`;
   document.getElementById('trump').innerHTML = state.trump ? `Trump: ${state.trump}` : '';
 
-  // Always show upcard during bid phase
+  // Force upcard display whenever it exists during bid
   const upcardDiv = document.getElementById('upcard');
-  if (state.phase === 'bid' && state.upcard) {
-    upcardDiv.innerHTML = '<div style="margin-bottom:4px;">Upcard (bid on this suit):</div>' + cardHTML(state.upcard);
+  if (state.upcard) {
+    upcardDiv.innerHTML = '<div style="margin-bottom:4px; font-weight:bold;">Upcard:</div>' + cardHTML(state.upcard);
   } else if (state.phase === 'bid') {
     upcardDiv.innerHTML = '<div>Waiting for upcard...</div>';
   } else {
