@@ -46,7 +46,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 </head>
 <body>
 <h1>Clabber Multiplayer</h1>
-<div class="version">v1.17</div>
+<div class="version">v1.18</div>
 <div id="lobby" class="lobby">
   <h2>Join or Create</h2>
   <input id="name" placeholder="Your name" maxlength="20"><br>
@@ -118,14 +118,34 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 
 <script src="/socket.io/socket.io.js"></script>
 <script>
-const socket = io();
-socket.on('connect', () => {
+const socket = io({ reconnection: true, reconnectionAttempts: 10, reconnectionDelay: 1000 });
+let lastRoom = localStorage.getItem('clabberRoom') || '';
+let lastName = localStorage.getItem('clabberName') || '';
+
+function setConn(msg) {
   const el = document.getElementById('conn');
-  if (el) el.innerHTML = 'Connected';
+  if (el) el.innerHTML = msg;
+}
+
+socket.on('connect', () => {
+  setConn('Connected');
+  if (lastRoom && lastName) {
+    setConn('Reconnecting to room ' + lastRoom + '...');
+    socket.emit('joinRoom', { roomCode: lastRoom, name: lastName });
+  }
 });
 socket.on('disconnect', () => {
-  const el = document.getElementById('conn');
-  if (el) el.innerHTML = 'Disconnected — refresh if you cannot join';
+  setConn('Disconnected — will try to rejoin');
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !socket.connected) {
+    setConn('Reconnecting...');
+    socket.connect();
+  }
+});
+window.addEventListener('pageshow', () => {
+  if (!socket.connected) socket.connect();
 });
 let mySeat = -1;
 let roomCode = '';
@@ -143,6 +163,8 @@ function getSortRank(card, trump) {
 function createRoom() {
   const name = document.getElementById('name').value.trim();
   if (!name) { alert('Please enter your name first.'); return; }
+  lastName = name;
+  localStorage.setItem('clabberName', name);
   socket.emit('createRoom', { name });
 }
 function copyCode() {
@@ -153,6 +175,10 @@ function joinRoom() {
   const name = document.getElementById('name').value.trim();
   if (!name) { alert('Please enter your name first.'); return; }
   const code = document.getElementById('code').value.toUpperCase().trim();
+  lastName = name;
+  lastRoom = code;
+  localStorage.setItem('clabberName', name);
+  localStorage.setItem('clabberRoom', code);
   const seatVal = document.getElementById('seat').value;
   const seat = seatVal === '' ? undefined : parseInt(seatVal);
   socket.emit('joinRoom', { roomCode: code, name, seat });
@@ -167,6 +193,8 @@ function dismissSummary() { socket.emit('dismissSummary'); document.getElementBy
 function leaveGame() {
   if (confirm('Leave the game and return to the lobby?')) {
     socket.emit('leaveGame');
+    lastRoom = '';
+    localStorage.removeItem('clabberRoom');
     document.getElementById('game').style.display = 'none';
     document.getElementById('lobby').style.display = 'block';
   }
@@ -290,6 +318,8 @@ function enterGame(code, playersList) {
 }
 
 socket.on('roomCreated', (data) => {
+  lastRoom = data.roomCode;
+  localStorage.setItem('clabberRoom', data.roomCode);
   enterGame(data.roomCode, data.players);
 });
 
