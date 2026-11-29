@@ -182,7 +182,7 @@ io.on('connection', (socket) => {
   socket.on('createRoom', ({ name }) => {
     const roomCode = Math.random().toString(36).substring(2, 6).toUpperCase();
     rooms[roomCode] = {
-      players: [{ id: socket.id, name: name || 'Player', team: 0, seat: 0 }],
+      players: [{ id: socket.id, name: name || 'Player', team: 0, seat: 0, disconnected: false }],
       game: null,
       scores: [0, 0],
       nextDealer: null
@@ -200,6 +200,7 @@ io.on('connection', (socket) => {
     const existing = room.players.find(p => p.name === (name || 'Player') && !p.isAI);
     if (existing) {
       existing.id = socket.id;
+      existing.disconnected = false;
       socket.join(roomCode);
       socket.roomCode = roomCode;
       io.to(roomCode).emit('playerJoined', { players: room.players, roomCode });
@@ -207,14 +208,16 @@ io.on('connection', (socket) => {
       return;
     }
 
-    if (room.players.length >= 4) return socket.emit('error', 'Room is full.');
+    const activeCount = room.players.filter(p => !p.disconnected).length;
+    if (activeCount >= 4) return socket.emit('error', 'Room is full.');
 
-    let chosenSeat = typeof seat === 'number' ? seat : room.players.length;
-    if (room.players.some(p => p.seat === chosenSeat)) {
-      chosenSeat = [0,1,2,3].find(s => !room.players.some(p => p.seat === s)) || room.players.length;
+    let chosenSeat = typeof seat === 'number' ? seat : null;
+    if (chosenSeat === null || room.players.some(p => p.seat === chosenSeat && !p.disconnected)) {
+      chosenSeat = [0,1,2,3].find(s => !room.players.some(p => p.seat === s && !p.disconnected));
     }
+    if (chosenSeat === undefined) return socket.emit('error', 'No open seats.');
     const team = chosenSeat % 2;
-    room.players.push({ id: socket.id, name: name || 'Player', team, seat: chosenSeat });
+    room.players.push({ id: socket.id, name: name || 'Player', team, seat: chosenSeat, disconnected: false });
     socket.join(roomCode);
     socket.roomCode = roomCode;
     io.to(roomCode).emit('playerJoined', { players: room.players, roomCode });
@@ -233,7 +236,8 @@ io.on('connection', (socket) => {
       name: 'Computer ' + aiCounter,
       team,
       seat,
-      isAI: true
+      isAI: true,
+      disconnected: false
     });
     io.to(code).emit('playerJoined', { players: room.players, roomCode: code });
   });
@@ -436,9 +440,12 @@ io.on('connection', (socket) => {
     const code = socket.roomCode;
     if (!code || !rooms[code]) return;
     const room = rooms[code];
-    room.players = room.players.filter(p => p.id !== socket.id);
-    if (room.players.length === 0) delete rooms[code];
-    else io.to(code).emit('playerLeft', { players: room.players });
+    const player = room.players.find(p => p.id === socket.id);
+    if (player && !player.isAI) {
+      player.disconnected = true;
+      player.id = null;
+      io.to(code).emit('playerLeft', { players: room.players });
+    }
   });
 });
 
@@ -714,7 +721,7 @@ function broadcastState(code) {
   room.players.forEach(p => {
     if (p.isAI) return;
     const state = {
-      players: room.players.map(pl => ({ name: pl.name, seat: pl.seat, team: pl.team, isAI: !!pl.isAI })),
+      players: room.players.map(pl => ({ name: pl.name, seat: pl.seat, team: pl.team, isAI: !!pl.isAI, disconnected: !!pl.disconnected })),
       scores: room.scores,
       phase: room.game?.phase || 'lobby',
       current: room.game?.current,
