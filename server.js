@@ -196,6 +196,17 @@ io.on('connection', (socket) => {
     roomCode = (roomCode || '').toUpperCase().trim();
     const room = rooms[roomCode];
     if (!room) return socket.emit('error', 'Room not found. Check the code and try again.');
+
+    const existing = room.players.find(p => p.name === (name || 'Player') && !p.isAI);
+    if (existing) {
+      existing.id = socket.id;
+      socket.join(roomCode);
+      socket.roomCode = roomCode;
+      io.to(roomCode).emit('playerJoined', { players: room.players, roomCode });
+      if (room.game) broadcastState(roomCode);
+      return;
+    }
+
     if (room.players.length >= 4) return socket.emit('error', 'Room is full.');
 
     let chosenSeat = typeof seat === 'number' ? seat : room.players.length;
