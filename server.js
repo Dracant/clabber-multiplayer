@@ -117,15 +117,11 @@ function detectMelds(hand, trump) {
 function bestMeldRank(meld) {
   if (!meld) return -1;
   if (meld.type === 'four') {
-    if (meld.rank === 'J') return 1000;
-    if (meld.rank === '9') return 900;
-    if (meld.rank === 'A') return 800;
-    if (meld.rank === '10') return 700;
-    if (meld.rank === 'K') return 600;
-    if (meld.rank === 'Q') return 500;
+    const order = { 'J': 6, 'A': 5, 'K': 4, 'Q': 3, '10': 2, '9': 1 };
+    return 1000 + (order[meld.rank] || 0);
   }
   if (meld.type === 'seq') {
-    return 400 - (5 - meld.length) * 50 + meld.high + (meld.isTrump ? 10 : 0);
+    return meld.length * 100 + (meld.high || 0);
   }
   return 0;
 }
@@ -155,7 +151,10 @@ function processMelds(room) {
   }
   let winningTeam = -1;
   if (teamBest[0] && teamBest[1]) {
-    winningTeam = bestMeldRank(teamBest[0]) > bestMeldRank(teamBest[1]) ? 0 : 1;
+    const r0 = bestMeldRank(teamBest[0]);
+    const r1 = bestMeldRank(teamBest[1]);
+    if (r0 > r1) winningTeam = 0;
+    else if (r1 > r0) winningTeam = 1;
   } else if (teamBest[0]) winningTeam = 0;
   else if (teamBest[1]) winningTeam = 1;
   if (winningTeam >= 0) {
