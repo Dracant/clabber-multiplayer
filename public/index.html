@@ -46,11 +46,12 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 </head>
 <body>
 <h1>Clabber Multiplayer</h1>
-<div class="version">v1.23</div>
+<div class="version">v1.24</div>
 <div id="lobby" class="lobby">
   <h2>Join or Create</h2>
   <input id="name" placeholder="Your name" maxlength="20"><br>
   <button onclick="createRoom()">Create Room</button><br>
+  <button onclick="createTestRoom()" style="background:#6a0;">Create Test Table (all cards visible)</button><br>
   <input id="code" placeholder="Room code" maxlength="6" style="text-transform:uppercase;"><br>
   <select id="seat">
     <option value="">Auto seat</option>
@@ -166,6 +167,13 @@ function createRoom() {
   lastName = name;
   localStorage.setItem('clabberName', name);
   socket.emit('createRoom', { name });
+}
+function createTestRoom() {
+  const name = document.getElementById('name').value.trim();
+  if (!name) { alert('Please enter your name first.'); return; }
+  lastName = name;
+  localStorage.setItem('clabberName', name);
+  socket.emit('createRoom', { name, testMode: true });
 }
 function copyCode() {
   const text = document.getElementById('room-code').innerText.replace('Room Code: ', '');
@@ -350,6 +358,7 @@ socket.on('gameState', (state) => {
     const caller = players.find(p => p.seat === state.trumpCaller);
     if (caller) trumpText += ` (called by ${caller.name})`;
   }
+  if (state.testMode) trumpText += ' [TEST]';
   document.getElementById('trump-display').innerHTML = trumpText;
 
   const upcardDiv = document.getElementById('upcard');
@@ -374,9 +383,15 @@ socket.on('gameState', (state) => {
   }).join('');
 
   const counts = state.handCounts || [0,0,0,0];
+  const allHands = state.allHands || null;
   ['north','west','east'].forEach(pos => {
     const seat = (mySeat + (pos === 'north' ? 2 : pos === 'west' ? 1 : 3)) % 4;
-    document.getElementById(pos + '-hand').innerHTML = overlappedCards(counts[seat] || 0);
+    if (allHands && allHands[seat]) {
+      const sorted = sortHand(allHands[seat], state.trump);
+      document.getElementById(pos + '-hand').innerHTML = sorted.map(c => cardHTML(c)).join('');
+    } else {
+      document.getElementById(pos + '-hand').innerHTML = overlappedCards(counts[seat] || 0);
+    }
   });
 
   ['north','west','east','south'].forEach(p => document.getElementById('trick-' + p).innerHTML = '');
