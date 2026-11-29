@@ -93,25 +93,23 @@ function detectMelds(hand, trump) {
     const cards = bySuit[suit].slice().sort((a, b) => SEQ_RANK[b.rank] - SEQ_RANK[a.rank]);
     if (cards.length >= 3) {
       let longest = 1;
+      let bestLen = 0;
+      let bestEnd = -1;
       for (let i = 1; i < cards.length; i++) {
         if (SEQ_RANK[cards[i-1].rank] === SEQ_RANK[cards[i].rank] + 1) {
           longest++;
-          if (longest >= 3) {
-            const len = Math.min(longest, 5);
-            const pts = len === 5 ? 100 : len === 4 ? 50 : 20;
-            const seqCards = cards.slice(i - len + 1, i + 1);
-            melds.push({ type: 'seq', length: len, suit, points: pts, cards: seqCards, high: SEQ_RANK[seqCards[0].rank], isTrump: suit === trump });
-          }
+          if (longest > bestLen) { bestLen = longest; bestEnd = i; }
         } else {
           longest = 1;
         }
       }
+      if (bestLen >= 3) {
+        const len = Math.min(bestLen, 5);
+        const pts = len === 5 ? 100 : len === 4 ? 50 : 20;
+        const seqCards = cards.slice(bestEnd - len + 1, bestEnd + 1);
+        melds.push({ type: 'seq', length: len, suit, points: pts, cards: seqCards, high: SEQ_RANK[seqCards[0].rank], isTrump: suit === trump });
+      }
     }
-  }
-  const hasK = hand.some(c => c.rank === 'K' && c.suit === trump);
-  const hasQ = hand.some(c => c.rank === 'Q' && c.suit === trump);
-  if (hasK && hasQ) {
-    melds.push({ type: 'bell', points: 20, cards: hand.filter(c => (c.rank === 'K' || c.rank === 'Q') && c.suit === trump) });
   }
   return melds;
 }
@@ -145,14 +143,10 @@ function processMelds(room) {
     let best = null;
     let bestRank = -1;
     for (const m of playerMelds[s]) {
-      if (m.type === 'bell') {
-        teamMeldPoints[team] += 20;
-      } else {
-        const r = bestMeldRank(m);
-        if (r > bestRank) {
-          bestRank = r;
-          best = m;
-        }
+      const r = bestMeldRank(m);
+      if (r > bestRank) {
+        bestRank = r;
+        best = m;
       }
     }
     if (best && (!teamBest[team] || bestMeldRank(best) > bestMeldRank(teamBest[team]))) {
@@ -285,12 +279,13 @@ io.on('connection', (socket) => {
     if (!room || !room.game || !room.game.meldClaimOpen) return;
     const player = room.players.find(p => p.id === socket.id);
     if (!player) return;
+    if (room.game.firstCardsPlayed && room.game.firstCardsPlayed.has(player.seat)) return;
     if (!room.game.claimedMeld) room.game.claimedMeld = new Set();
     if (room.game.claimedMeld.has(player.seat)) return;
     room.game.claimedMeld.add(player.seat);
 
     const hand = room.game.hands[player.seat];
-    const melds = detectMelds(hand, room.game.trump).filter(m => m.type !== 'bell');
+    const melds = detectMelds(hand, room.game.trump);
     if (melds.length > 0) {
       room.game.claimedValid = room.game.claimedValid || new Set();
       room.game.claimedValid.add(player.seat);
@@ -309,7 +304,7 @@ io.on('connection', (socket) => {
     if (!player || !room.game.pendingShow.has(player.seat)) return;
     room.game.pendingShow.delete(player.seat);
     const hand = room.game.hands[player.seat];
-    const melds = detectMelds(hand, room.game.trump).filter(m => m.type !== 'bell');
+    const melds = detectMelds(hand, room.game.trump);
     room.game.shownMelds = room.game.shownMelds || [[], [], [], []];
     room.game.shownMelds[player.seat] = melds.map(m => ({
       ...m,
@@ -460,17 +455,23 @@ function playCardForSeat(room, seat, card, code) {
   hand.splice(idx, 1);
   room.game.trick.push({ seat, card });
 
-  const cardsPlayed = 24 - room.game.hands.reduce((s, h) => s + h.length, 0);
-  if (cardsPlayed === 1) {
+  if (!room.game.firstCardsPlayed) room.game.firstCardsPlayed = new Set();
+  room.game.firstCardsPlayed.add(seat);
+  if (room.game.firstCardsPlayed.size >= 4) {
     room.game.meldClaimOpen = false;
   }
-  if (cardsPlayed === 2) {
-    for (let s = 0; s < 4; s++) {
-      const h = room.game.hands[s];
-      if (h.some(c => c.rank === 'K' && c.suit === room.game.trump) && h.some(c => c.rank === 'Q' && c.suit === room.game.trump)) {
-        const p = room.players.find(pl => pl.seat === s);
-        if (p) room.game.meldBanner = (room.game.meldBanner || '') + p.name + ' has Bell. ';
-      }
+
+  const stillHasK = hand.some(c => c.rank === 'K' && c.suit === room.game.trump);
+  const stillHasQ = hand.some(c => c.rank === 'Q' && c.suit === room.game.trump);
+  const justPlayedKQ = (card.rank === 'K' || card.rank === 'Q') && card.suit === room.game.trump;
+  if (justPlayedKQ && !stillHasK && !stillHasQ) {
+    if (!room.game.bellAwarded) room.game.bellAwarded = new Set();
+    if (!room.game.bellAwarded.has(seat)) {
+      room.game.bellAwarded.add(seat);
+      const team = seat % 2;
+      room.game.meldPoints[team] = (room.game.meldPoints[team] || 0) + 20;
+      const p = room.players.find(pl => pl.seat === seat);
+      if (p) room.game.meldBanner = (room.game.meldBanner || '') + p.name + ' has Bell (+20). ';
     }
   }
 
@@ -647,6 +648,8 @@ function startHand(room, code) {
     waitingForDismiss: false,
     dismissed: new Set(),
     meldClaimOpen: false,
+    firstCardsPlayed: new Set(),
+    bellAwarded: new Set(),
     claimedMeld: new Set(),
     claimedValid: new Set(),
     pendingShow: new Set(),
@@ -749,7 +752,7 @@ function broadcastState(code) {
       showSummary: !!room.game?.showSummary,
       waitingForDismiss: !!room.game?.waitingForDismiss,
       dismissedSeats: room.game?.dismissed ? Array.from(room.game.dismissed) : [],
-      meldClaimOpen: !!room.game?.meldClaimOpen,
+      meldClaimOpen: !!room.game?.meldClaimOpen && !(room.game?.firstCardsPlayed && room.game.firstCardsPlayed.has(p.seat)),
       iClaimedMeld: room.game?.claimedMeld ? room.game.claimedMeld.has(p.seat) : false,
       iNeedShow: room.game?.pendingShow ? room.game.pendingShow.has(p.seat) : false,
       meldBanner: room.game?.meldBanner || '',
