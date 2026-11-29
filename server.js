@@ -162,7 +162,7 @@ function processMelds(room) {
     for (let s = 0; s < 4; s++) {
       if (s % 2 === winningTeam) {
         for (const m of playerMelds[s]) {
-          if (m.type !== 'bell') teamMeldPoints[winningTeam] += m.points;
+          teamMeldPoints[winningTeam] += m.points;
         }
       }
     }
@@ -461,17 +461,19 @@ function playCardForSeat(room, seat, card, code) {
     room.game.meldClaimOpen = false;
   }
 
-  const stillHasK = hand.some(c => c.rank === 'K' && c.suit === room.game.trump);
-  const stillHasQ = hand.some(c => c.rank === 'Q' && c.suit === room.game.trump);
-  const justPlayedKQ = (card.rank === 'K' || card.rank === 'Q') && card.suit === room.game.trump;
-  if (justPlayedKQ && !stillHasK && !stillHasQ) {
-    if (!room.game.bellAwarded) room.game.bellAwarded = new Set();
-    if (!room.game.bellAwarded.has(seat)) {
-      room.game.bellAwarded.add(seat);
-      const team = seat % 2;
-      room.game.meldPoints[team] = (room.game.meldPoints[team] || 0) + 20;
-      const p = room.players.find(pl => pl.seat === seat);
-      if (p) room.game.meldBanner = (room.game.meldBanner || '') + p.name + ' has Bell (+20). ';
+  if ((card.rank === 'K' || card.rank === 'Q') && card.suit === room.game.trump) {
+    if (!room.game.bellPlayed) room.game.bellPlayed = {};
+    if (!room.game.bellPlayed[seat]) room.game.bellPlayed[seat] = new Set();
+    room.game.bellPlayed[seat].add(card.rank);
+    if (room.game.bellPlayed[seat].has('K') && room.game.bellPlayed[seat].has('Q')) {
+      if (!room.game.bellAwarded) room.game.bellAwarded = new Set();
+      if (!room.game.bellAwarded.has(seat)) {
+        room.game.bellAwarded.add(seat);
+        const team = seat % 2;
+        room.game.meldPoints[team] = (room.game.meldPoints[team] || 0) + 20;
+        const p = room.players.find(pl => pl.seat === seat);
+        if (p) room.game.meldBanner = (room.game.meldBanner || '') + p.name + ' has Bell (+20). ';
+      }
     }
   }
 
@@ -649,6 +651,7 @@ function startHand(room, code) {
     dismissed: new Set(),
     meldClaimOpen: false,
     firstCardsPlayed: new Set(),
+    bellPlayed: {},
     bellAwarded: new Set(),
     claimedMeld: new Set(),
     claimedValid: new Set(),
