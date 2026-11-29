@@ -46,7 +46,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 </head>
 <body>
 <h1>Clabber Multiplayer</h1>
-<div class="version">v1.18</div>
+<div class="version">v1.19</div>
 <div id="lobby" class="lobby">
   <h2>Join or Create</h2>
   <input id="name" placeholder="Your name" maxlength="20"><br>
@@ -249,6 +249,7 @@ function updatePlayerNames(playersList, mySeat, dealer, current) {
     const playerDiv = document.getElementById(pos);
     if (nameEl) {
       let label = player ? player.name : (pos === 'south' ? 'You' : pos.charAt(0).toUpperCase() + pos.slice(1));
+      if (player && player.disconnected) label += ' (away)';
       if (dealer === seat) label += ' <span class="dealer-tag">(Dealer)</span>';
       nameEl.innerHTML = label;
     }
