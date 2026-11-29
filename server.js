@@ -172,13 +172,14 @@ function processMelds(room) {
 }
 
 io.on('connection', (socket) => {
-  socket.on('createRoom', ({ name }) => {
+  socket.on('createRoom', ({ name, testMode }) => {
     const roomCode = Math.random().toString(36).substring(2, 6).toUpperCase();
     rooms[roomCode] = {
       players: [{ id: socket.id, name: name || 'Player', team: 0, seat: 0, disconnected: false }],
       game: null,
       scores: [0, 0],
-      nextDealer: null
+      nextDealer: null,
+      testMode: !!testMode
     };
     socket.join(roomCode);
     socket.roomCode = roomCode;
@@ -758,7 +759,9 @@ function broadcastState(code) {
       iClaimedMeld: room.game?.claimedMeld ? room.game.claimedMeld.has(p.seat) : false,
       iNeedShow: room.game?.pendingShow ? room.game.pendingShow.has(p.seat) : false,
       meldBanner: room.game?.meldBanner || '',
-      shownMelds: room.game?.shownMelds || [[], [], [], []]
+      shownMelds: room.game?.shownMelds || [[], [], [], []],
+      testMode: !!room.testMode,
+      allHands: room.testMode && room.game ? room.game.hands : null
     };
     io.to(p.id).emit('gameState', state);
   });
