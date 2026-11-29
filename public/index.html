@@ -46,7 +46,7 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 </head>
 <body>
 <h1>Clabber Multiplayer</h1>
-<div class="version">v1.16</div>
+<div class="version">v1.17</div>
 <div id="lobby" class="lobby">
   <h2>Join or Create</h2>
   <input id="name" placeholder="Your name" maxlength="20"><br>
@@ -61,10 +61,11 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
   </select><br>
   <button onclick="joinRoom()">Join Room</button>
   <div id="status" style="margin-top:10px;"></div>
+  <div id="conn" style="font-size:0.8em; color:#aaa; margin-top:6px;">Connecting...</div>
 </div>
 
 <div id="game" style="display:none;">
-  <div id="room-code">Room Code: ----</div>
+  <div id="room-code" onclick="copyCode()" style="cursor:pointer;">Room Code: ----</div>
   <div id="seat-change" style="display:none; margin:4px;">
     Move to seat: 
     <select id="newSeat">
@@ -118,6 +119,14 @@ button { background: #28a; color: white; border: none; border-radius: 5px; curso
 <script src="/socket.io/socket.io.js"></script>
 <script>
 const socket = io();
+socket.on('connect', () => {
+  const el = document.getElementById('conn');
+  if (el) el.innerHTML = 'Connected';
+});
+socket.on('disconnect', () => {
+  const el = document.getElementById('conn');
+  if (el) el.innerHTML = 'Disconnected — refresh if you cannot join';
+});
 let mySeat = -1;
 let roomCode = '';
 let players = [];
@@ -135,6 +144,10 @@ function createRoom() {
   const name = document.getElementById('name').value.trim();
   if (!name) { alert('Please enter your name first.'); return; }
   socket.emit('createRoom', { name });
+}
+function copyCode() {
+  const text = document.getElementById('room-code').innerText.replace('Room Code: ', '');
+  if (text && text !== '----') navigator.clipboard.writeText(text).then(() => alert('Code copied: ' + text));
 }
 function joinRoom() {
   const name = document.getElementById('name').value.trim();
